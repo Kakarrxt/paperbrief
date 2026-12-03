@@ -128,7 +128,12 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         stats = {"fetched": len(new), "candidates": len(candidates), "selected": len(selected)}
         stage = "deliver"
         if not selected and not st.config.delivery.send_empty:
-            log.info("nothing passed the score floor today; nothing sent")
+            if not new:
+                log.info("no new papers since the last run; nothing sent")
+            elif not candidates:
+                log.info("no new paper matched your keywords or authors; nothing sent")
+            else:
+                log.info("no paper reached selection.min_score (%d); nothing sent", st.config.selection.min_score)
         else:
             ctx = render.context(
                 selected,

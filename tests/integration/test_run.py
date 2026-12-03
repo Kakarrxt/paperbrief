@@ -204,3 +204,11 @@ def test_add_keeps_the_daily_preview_and_site(tmp_path, monkeypatch):
     assert (st.data_dir / "out" / f"{day}.html").read_text() == daily
     assert "Added a1" in (st.data_dir / "out" / f"{day} added.html").read_text()
     assert (tmp_path / "site" / "index.html").read_text() == site
+
+
+def test_quiet_day_says_why(tmp_path):
+    st = load(tmp_path)
+    assert runner.run(st, force=True) == 0
+    assert runner.run(st, force=True) == 0
+    log_text = (st.data_dir / "logs" / f"{date.today().isoformat()}.log").read_text()
+    assert "no new papers since the last run" in log_text
