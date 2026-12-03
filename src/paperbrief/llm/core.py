@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from paperbrief.config.schema import Budget, Stage
+from paperbrief.secrets import scrub
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +104,7 @@ class Ledger:
             "effort": stage.effort,
             "seconds": round(seconds, 1),
             "tokens": tokens,
-            "error": error or None,
+            "error": scrub(error) if error else None,
         }
         if self.content:
             # Prompts hold the profile and paper text; written only when storage.trace_content is true.

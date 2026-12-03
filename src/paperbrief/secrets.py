@@ -11,12 +11,17 @@ SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|WEBHOOK)", re.I)
 QUERY = re.compile(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*")
 
 
+_known: set[str] = set()  # every secret value `get` has returned, wherever it came from (env, .env, keyring)
+
+
 def scrub(text: str) -> str:
-    """Remove URL query strings (API keys travel there) and the values of secret-looking environment variables."""
+    """Remove URL query strings (API keys travel there), and mask secret values: those `get` returned and those of
+    secret-looking environment variables."""
     text = QUERY.sub(r"\1?[query removed]", text)
-    for name, value in os.environ.items():
-        if SECRET_NAME.search(name) and len(value.strip()) > 6:
-            text = text.replace(value.strip(), "***")
+    values = set(_known)
+    values.update(v.strip() for n, v in os.environ.items() if SECRET_NAME.search(n))
+    for value in sorted((v for v in values if len(v) > 6), key=len, reverse=True):
+        text = text.replace(value, "***")
     return text
 
 
@@ -37,14 +42,16 @@ def get(name: str) -> str:
     if not name:
         return ""
     value = os.environ.get(name, "").strip()
-    if value or os.environ.get("PAPERBRIEF_NO_KEYRING"):
-        return value
-    try:
-        import keyring
+    if not value and not os.environ.get("PAPERBRIEF_NO_KEYRING"):
+        try:
+            import keyring
 
-        return (keyring.get_password(KEYRING_SERVICE, name) or "").strip()
-    except Exception:
-        return ""
+            value = (keyring.get_password(KEYRING_SERVICE, name) or "").strip()
+        except Exception:
+            value = ""
+    if value:
+        _known.add(value)
+    return value
 
 
 def where(name: str) -> str:

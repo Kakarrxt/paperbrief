@@ -22,6 +22,7 @@ from paperbrief.config import loader
 from paperbrief.config.loader import ConfigError, Settings
 from paperbrief.llm.core import AuthError, Ledger, ask
 from paperbrief.llm.presets import PRESET_NOTES, PRESETS, SET_ME
+from paperbrief.secrets import scrub
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 CHECK_DAYS = 30
@@ -84,8 +85,13 @@ def _write_config(target: Path, values: dict, profile: str, force: bool) -> None
         )
         env_file.chmod(0o600)
     gi = target / ".gitignore"
-    if not gi.exists():
-        gi.write_text(".env\npaperbrief-data/\n", encoding="utf-8")
+    have = gi.read_text(encoding="utf-8").splitlines() if gi.exists() else []
+    missing = [rule for rule in (".env", "paperbrief-data*/") if rule not in have]
+    if missing:
+        # Also in an existing repository: .env holds secrets and must never be committed.
+        lead = "\n" if have and have[-1].strip() else ""
+        with gi.open("a", encoding="utf-8") as f:
+            f.write(lead + "\n".join(missing) + "\n")
     print(f"\nWrote {cfg_path}, profile.md, .env and .gitignore in {target}")
 
 
@@ -343,7 +349,7 @@ def cmd_doctor(args) -> int:
                 print(f"ai {s.provider}/{s.model}: ok")
             except Exception as exc:
                 ok = False
-                print(f"ai {s.provider}/{s.model}: FAIL ({exc})")
+                print(f"ai {s.provider}/{s.model}: FAIL ({scrub(str(exc))})")
     if args.feeds:
         with net.client(30) as http:
             for f in st.feeds:
@@ -352,7 +358,7 @@ def cmd_doctor(args) -> int:
                     print(f"feed {f.name}: ok ({count} items)")
                 except Exception as exc:
                     ok = False
-                    print(f"feed {f.name}: FAIL ({type(exc).__name__}: {exc})")
+                    print(f"feed {f.name}: FAIL ({type(exc).__name__}: {scrub(str(exc))})")
     for w in sched.warnings(st):
         print(f"note: {w}")
     for a in advice(st):
@@ -382,7 +388,7 @@ def cmd_sources(args) -> int:
                     print(f"  ok   {n:4d}  {f.name}")
                 except Exception as exc:
                     bad += 1
-                    print(f"  FAIL       {f.name}: {type(exc).__name__}: {str(exc)[:120]}")
+                    print(f"  FAIL       {f.name}: {type(exc).__name__}: {scrub(str(exc))[:120]}")
     if args.action == "check":
         print(f"\n{bad} failing feed(s). Counts cover the last {CHECK_DAYS} days; RSS feeds list what they show now.")
     return 1 if bad else 0
@@ -519,7 +525,7 @@ def cmd_add(args) -> int:
                 papers.append(resolve(i, http))
             except Exception as exc:
                 failed.append(i)
-                print(f"could not look up {i}: {exc}")
+                print(f"could not look up {i}: {scrub(str(exc))}")
     if not papers:
         return 1
     ledger = runner.ledger_for(st)
@@ -587,8 +593,12 @@ def _secret_names(args) -> list[str]:
     except ConfigError:
         return ["PAPERBRIEF_SMTP_PASSWORD", *API_KEY_ENV.values()]
     d = st.config.delivery
-    names = [d.email.resend_key_env if d.email.method == "resend" else d.email.password_env]
-    names += [d.slack.url_env, d.discord.url_env, d.telegram.token_env, d.telegram.chat_id_env]
+    names = []
+    if d.email.enabled:
+        names.append(d.email.resend_key_env if d.email.method == "resend" else d.email.password_env)
+    names += [w.url_env for w in (d.slack, d.discord) if w.enabled]
+    if d.telegram.enabled:
+        names += [d.telegram.token_env, d.telegram.chat_id_env]
     for stg in st.stages.values():
         names += [e for prefix, e in API_KEY_ENV.items() if stg.enabled and stg.model.startswith(prefix)]
     return list(dict.fromkeys(n for n in names if n))
@@ -598,9 +608,12 @@ def cmd_secret(args) -> int:
     from paperbrief import secrets
 
     if args.action == "list":
-        for name in _secret_names(args):
+        names = _secret_names(args)
+        for name in names:
             found = secrets.where(name)
             print(f"{name:28} {'set (' + found + ')' if found else 'not set'}")
+        if not names:
+            print("This config needs no secrets: no email, chat or API-key model is turned on.")
         print("\nOnly names are shown, never values. 'environment' includes the .env file next to the config.")
         return 0
     if not args.name:
