@@ -38,6 +38,8 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[all,dev]"
       - run: mypy src
+      - name: Coverage must stay at 85% or more
+        run: pytest --cov=paperbrief --cov-report=term --cov-fail-under=85
 
   secrets-scan:
     runs-on: ubuntu-latest
