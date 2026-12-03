@@ -8,7 +8,7 @@ from paperbrief.cli import main
 from paperbrief.config import loader
 from paperbrief.pipeline import run as runner
 from paperbrief.store import Store
-from tests.conftest import write_config
+from tests.conftest import hold_lock, write_config
 
 
 def load(tmp_path, **kw):
@@ -73,42 +73,19 @@ def test_budget_cap_still_delivers(tmp_path):
 
 def test_lock_blocks_overlap(tmp_path):
     st = load(tmp_path)
-    import subprocess
-    import sys
-
-    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "paperbrief", "run"])
+    owner = hold_lock(st.dir("state") / "run.lock")
     try:
-        (st.dir("state") / "run.lock").write_text(str(owner.pid), encoding="utf-8")
         assert runner.run(st, force=True) == 4
     finally:
         owner.kill()
         owner.wait()
+    assert runner.run(st, force=True) == 0  # the OS released the lock when the owner died
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no ps: a live process holds the lock until it ages")
-def test_lock_held_by_an_unrelated_process_is_replaced(tmp_path):
-    import subprocess
-    import sys
-
+def test_a_leftover_lock_file_does_not_block(tmp_path):
     st = load(tmp_path)
-    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    try:
-        (st.dir("state") / "run.lock").write_text(str(other.pid), encoding="utf-8")
-        assert runner.run(st, force=True) == 0
-    finally:
-        other.kill()
-        other.wait()
-
-
-def test_lock_of_a_dead_process_is_replaced(tmp_path):
-    import subprocess
-    import sys
-
-    dead = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
-    st = load(tmp_path)
-    (st.dir("state") / "run.lock").write_text(dead.stdout.strip(), encoding="utf-8")
+    (st.dir("state") / "run.lock").write_text("99999", encoding="utf-8")
     assert runner.run(st, force=True) == 0
-    assert not (st.dir("state") / "run.lock").exists()
 
 
 def test_cli_init_non_interactive_then_preview(tmp_path, capsys):
@@ -240,7 +217,6 @@ def test_quiet_day_says_why(tmp_path):
 
 
 def test_one_failed_scoring_batch_does_not_stop_the_run(tmp_path, monkeypatch):
-    import pytest
 
     from paperbrief.llm.core import Ledger
     from paperbrief.models import Paper
@@ -263,21 +239,6 @@ def test_one_failed_scoring_batch_does_not_stop_the_run(tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "ask", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
     with pytest.raises(RuntimeError, match="every scoring batch failed"):
         ai.rank(papers, st, Ledger(), floor=0)
-
-
-def test_stale_lock_is_replaced(tmp_path):
-    import os
-    import time
-
-    from paperbrief.store import RunLock
-
-    lock = tmp_path / "run.lock"
-    lock.write_text("123", encoding="utf-8")
-    old = time.time() - 7 * 3600
-    os.utime(lock, (old, old))
-    with RunLock(lock):
-        assert lock.read_text(encoding="utf-8") == str(os.getpid())
-    assert not lock.exists()
 
 
 def test_every_feed_failing_is_a_failed_run(tmp_path):
@@ -334,7 +295,6 @@ def test_preview_writes_no_markdown_or_site(tmp_path):
 
 
 def test_litellm_uses_a_keyring_key(monkeypatch):
-    import sys
     import types
 
     from paperbrief.config.schema import Stage

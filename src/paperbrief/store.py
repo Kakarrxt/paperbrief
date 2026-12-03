@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
-import re
 import sqlite3
-import subprocess
 import sys
-import time
 import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -23,11 +21,25 @@ CREATE TABLE IF NOT EXISTS feed_state (
     name TEXT PRIMARY KEY, last_ok TEXT, fail_streak INTEGER NOT NULL DEFAULT 0, failing_since TEXT, last_error TEXT
 );
 CREATE TABLE IF NOT EXISTS pending (key TEXT PRIMARY KEY, paper TEXT, first_held TEXT, tries INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, created TEXT, payload TEXT, todo TEXT, last_error TEXT);
+CREATE TABLE IF NOT EXISTS outbox (
+    id TEXT PRIMARY KEY, created TEXT, config TEXT, payload TEXT, todo TEXT, dest TEXT, parts TEXT, keys TEXT,
+    last_error TEXT
+);
 """
 PENDING_DAYS, PENDING_TRIES = 14, 5
-OUTBOX_DAYS = 3
+OUTBOX_DAYS = 10  # longer than a week, so a weekly schedule gets at least one retry
 _PAPER_FIELDS = {f.name for f in dataclasses.fields(Paper)}
+
+
+@dataclasses.dataclass
+class Queued:
+    """A digest in the outbox: what to send, the channels still to do, where each was meant to go."""
+
+    id: str
+    payload: dict
+    todo: list[str]
+    dest: dict[str, str]
+    parts: dict[str, int]
 
 
 def paper_to_json(p: Paper) -> str:
@@ -42,15 +54,17 @@ def paper_from_json(raw: str) -> Paper:
 class Store:
     """One SQLite file per config. Tables are created on open, so older files gain the new ones in place."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, config_id: str = ""):
         self.db = sqlite3.connect(path, timeout=30)
         self.db.executescript(SCHEMA)
+        self.config_id = config_id
 
     # ---------------------------------------------------------------- seen papers
 
     def is_seen(self, paper: Paper) -> bool:
-        marks = ",".join("?" * len(paper.keys))
-        return self.db.execute(f"SELECT 1 FROM seen WHERE key IN ({marks}) LIMIT 1", paper.keys).fetchone() is not None
+        keys = paper.keys + paper.legacy_keys
+        marks = ",".join("?" * len(keys))
+        return self.db.execute(f"SELECT 1 FROM seen WHERE key IN ({marks}) LIMIT 1", keys).fetchone() is not None
 
     def _mark(self, papers: list[Paper]) -> None:
         today = date.today().isoformat()
@@ -86,6 +100,10 @@ class Store:
         last = self.get("last_success")
         return date.fromisoformat(last) if last else None
 
+    def feed_failing_since(self, name: str) -> date | None:
+        row = self.db.execute("SELECT failing_since FROM feed_state WHERE name = ?", (name,)).fetchone()
+        return date.fromisoformat(row[0]) if row and row[0] else None
+
     def feed_streak(self, name: str) -> tuple[int, str | None]:
         row = self.db.execute("SELECT fail_streak, failing_since FROM feed_state WHERE name = ?", (name,)).fetchone()
         return (row[0], row[1]) if row else (0, None)
@@ -93,6 +111,13 @@ class Store:
     def record_feeds(self, ok: list[str], failed: dict[str, str], keep: list[str]) -> None:
         today = date.today().isoformat()
         with self.db:
+            last = self.get("last_success")
+            if last and not self.db.execute("SELECT 1 FROM feed_state LIMIT 1").fetchone():
+                # First run after an upgrade: every feed starts from the old run-wide date, so a feed that
+                # fails on this run still catches up from there later.
+                self.db.executemany(
+                    "INSERT OR IGNORE INTO feed_state (name, last_ok) VALUES (?, ?)", [(n, last) for n in keep]
+                )
             for name in ok:
                 self.db.execute(
                     "INSERT INTO feed_state (name, last_ok, fail_streak) VALUES (?, ?, 0) ON CONFLICT(name) DO UPDATE "
@@ -111,14 +136,23 @@ class Store:
 
     # ---------------------------------------------------------------- papers held for a later run
 
-    def pending(self) -> tuple[list[Paper], int]:
-        """Held papers still worth a try, and how many expired (older than PENDING_DAYS or tried PENDING_TRIES times)."""
+    def pending(self, peek: bool = False) -> tuple[list[Paper], int]:
+        """Held papers still worth a try, and how many expired (older than PENDING_DAYS or tried PENDING_TRIES times).
+
+        peek=True (a preview) reads without dropping the expired ones.
+        """
         cutoff = (date.today() - timedelta(days=PENDING_DAYS)).isoformat()
-        with self.db:
+        live = "first_held >= ? AND tries < ?"
+        if peek:
             expired = self.db.execute(
-                "DELETE FROM pending WHERE first_held < ? OR tries >= ?", (cutoff, PENDING_TRIES)
-            ).rowcount
-        rows = self.db.execute("SELECT paper FROM pending ORDER BY first_held").fetchall()
+                f"SELECT COUNT(*) FROM pending WHERE NOT ({live})", (cutoff, PENDING_TRIES)
+            ).fetchone()[0]
+        else:
+            with self.db:
+                expired = self.db.execute(f"DELETE FROM pending WHERE NOT ({live})", (cutoff, PENDING_TRIES)).rowcount
+        rows = self.db.execute(
+            f"SELECT paper FROM pending WHERE {live} ORDER BY first_held", (cutoff, PENDING_TRIES)
+        ).fetchall()
         return [paper_from_json(r[0]) for r in rows], expired
 
     def hold(self, papers: list[Paper]) -> None:
@@ -134,115 +168,136 @@ class Store:
 
     # ---------------------------------------------------------------- delivery outbox
 
-    def outbox_add(self, payload: dict, channels: list[str], delivered: list[Paper]) -> str:
-        """Save a rendered digest and mark its papers seen in one transaction: from here on, delivery is retried."""
-        box = f"{datetime.now():%Y-%m-%d %H%M%S}-{uuid.uuid4().hex[:6]}"
+    def outbox_add(self, payload: dict, dest: dict[str, str], delivered: list[Paper]) -> str | None:
+        """Save a rendered digest and mark its papers seen in one transaction: from here on, delivery is retried.
+
+        dest maps each external channel to a fingerprint of where it goes. With no external channel, nothing is
+        queued and the papers are just marked seen.
+        """
         with self.db:
-            self.db.execute(
-                "INSERT INTO outbox VALUES (?, ?, ?, ?, NULL)",
-                (box, date.today().isoformat(), json.dumps(payload, ensure_ascii=False), json.dumps(channels)),
-            )
             self._mark(delivered)
+            if not dest:
+                return None
+            box = f"{datetime.now():%Y-%m-%d %H%M%S}-{uuid.uuid4().hex[:6]}"
+            keys = [k for p in delivered for k in p.keys]
+            self.db.execute(
+                "INSERT INTO outbox VALUES (?, ?, ?, ?, ?, ?, '{}', ?, NULL)",
+                (
+                    box,
+                    date.today().isoformat(),
+                    self.config_id,
+                    json.dumps(payload, ensure_ascii=False),
+                    json.dumps(list(dest)),
+                    json.dumps(dest),
+                    json.dumps(keys),
+                ),
+            )
         return box
+
+    def _row(self, box: str, col: str):
+        row = self.db.execute(f"SELECT {col} FROM outbox WHERE id = ?", (box,)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def outbox_done(self, box: str, channel: str) -> None:
         with self.db:
-            row = self.db.execute("SELECT todo FROM outbox WHERE id = ?", (box,)).fetchone()
-            if row is None:
+            todo = self._row(box, "todo")
+            if todo is None:
                 return
-            todo = [c for c in json.loads(row[0]) if c != channel]
+            todo = [c for c in todo if c != channel]
             if todo:
                 self.db.execute("UPDATE outbox SET todo = ? WHERE id = ?", (json.dumps(todo), box))
             else:
                 self.db.execute("DELETE FROM outbox WHERE id = ?", (box,))
 
+    def outbox_part(self, box: str, channel: str, sent: int) -> None:
+        """Record how many parts of a split chat message went out, so a retry resumes after them."""
+        with self.db:
+            parts = self._row(box, "parts")
+            if parts is None:
+                return
+            parts[channel] = sent
+            self.db.execute("UPDATE outbox SET parts = ? WHERE id = ?", (json.dumps(parts), box))
+
+    def outbox_payload(self, box: str, payload: dict) -> None:
+        with self.db:
+            self.db.execute(
+                "UPDATE outbox SET payload = ? WHERE id = ?", (json.dumps(payload, ensure_ascii=False), box)
+            )
+
     def outbox_failed(self, box: str, error: str) -> None:
         with self.db:
             self.db.execute("UPDATE outbox SET last_error = ? WHERE id = ?", (error, box))
 
-    def outbox(self) -> tuple[list[tuple[str, dict, list[str]]], list[str]]:
-        """Digests with channels still to send, and the ids of those dropped after OUTBOX_DAYS."""
+    def outbox(self) -> tuple[list[Queued], list[str]]:
+        """This config's digests with channels still to send, and the ids of those dropped after OUTBOX_DAYS.
+
+        A dropped digest's papers are released from `seen`, so a source that still lists them can offer them again.
+        """
         cutoff = (date.today() - timedelta(days=OUTBOX_DAYS)).isoformat()
+        mine = "config = ?"
         with self.db:
-            old = [r[0] for r in self.db.execute("SELECT id FROM outbox WHERE created < ?", (cutoff,))]
-            self.db.execute("DELETE FROM outbox WHERE created < ?", (cutoff,))
-        rows = self.db.execute("SELECT id, payload, todo FROM outbox ORDER BY id").fetchall()
-        return [(r[0], json.loads(r[1]), json.loads(r[2])) for r in rows], old
+            old = self.db.execute(
+                f"SELECT id, keys FROM outbox WHERE {mine} AND created < ?", (self.config_id, cutoff)
+            ).fetchall()
+            for box, keys in old:
+                self.db.executemany("DELETE FROM seen WHERE key = ?", [(k,) for k in json.loads(keys or "[]")])
+                self.db.execute("DELETE FROM outbox WHERE id = ?", (box,))
+        rows = self.db.execute(
+            f"SELECT id, payload, todo, dest, parts FROM outbox WHERE {mine} ORDER BY id", (self.config_id,)
+        ).fetchall()
+        queued = [Queued(r[0], json.loads(r[1]), json.loads(r[2]), json.loads(r[3]), json.loads(r[4])) for r in rows]
+        return queued, [box for box, _ in old]
 
 
-# `paperbrief run`, `.../bin/paperbrief run` or `python -m paperbrief run`; not a path that merely contains the name.
-PAPERBRIEF_CMD = re.compile(r"(?:^|[\s/])paperbrief(?:\s|$)")
-
-
-def _alive_windows(pid: int) -> bool:
-    import ctypes
-
-    kernel = ctypes.windll.kernel32  # type: ignore[attr-defined]
-    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return False
-    code = ctypes.c_ulong()
-    ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
-    kernel.CloseHandle(handle)
-    return bool(ok) and code.value == 259  # STILL_ACTIVE
-
-
-def _runs_paperbrief(pid: int) -> bool | None:
-    """True if `pid` is a live PaperBrief process, False if not, None if this cannot be checked."""
+def _lock(f) -> None:
     if sys.platform == "win32":
-        # os.kill(pid, 0) on Windows sends CTRL_C_EVENT; it is not a liveness probe there.
-        # Windows has no `ps`, so a live process of any name holds the lock until max_age_hours.
-        return None if _alive_windows(pid) else False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        pass
-    try:
-        out = subprocess.run(
-            ["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=10
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    # After a crash and reboot the PID may belong to an unrelated process; that must not hold the lock.
-    return bool(PAPERBRIEF_CMD.search(out.stdout))
+        import msvcrt
+
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(f) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 class RunLock:
-    """A lock file holding the owner's PID. A lock whose process is gone, or older than max_age_hours, is stale."""
+    """An OS file lock (flock, or msvcrt on Windows). The OS releases it when the process ends, even after a crash,
+    so a lock can never go stale and two runs can never both hold it. The file stays; it holds the last owner's PID."""
 
-    def __init__(self, path: Path, max_age_hours: float = 6):
+    def __init__(self, path: Path):
         self.path = path
-        self.max_age = max_age_hours * 3600
+        self.f = None
 
     def __enter__(self):
-        if self.path.exists() and self._stale():
-            self.path.unlink(missing_ok=True)
+        f = open(self.path, "a+", encoding="utf-8")  # noqa: SIM115 (held open while the lock is held)
         try:
-            # O_EXCL makes check-and-create one step, so two runs started together cannot both get the lock.
-            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            raise RuntimeError(f"another run holds {self.path} (delete it if no run is active)") from None
-        with os.fdopen(fd, "w") as f:
-            f.write(str(os.getpid()))
+            _lock(f)
+        except OSError:
+            f.close()
+            raise RuntimeError(f"another run holds {self.path}; it is released when that run ends") from None
+        f.seek(0)
+        f.truncate()
+        f.write(str(os.getpid()))
+        f.flush()
+        self.f = f
         return self
 
-    def _stale(self) -> bool:
-        try:
-            pid = int(self.path.read_text(encoding="utf-8").strip() or 0)
-        except (OSError, ValueError):
-            pid = 0
-        if pid and pid != os.getpid():
-            running = _runs_paperbrief(pid)
-            if running is not None:
-                return not running
-        return time.time() - self.path.stat().st_mtime >= self.max_age
-
     def __exit__(self, *exc):
-        # Remove only our own lock, never one a later run took over.
-        try:
-            if self.path.read_text(encoding="utf-8").strip() == str(os.getpid()):
-                self.path.unlink()
-        except OSError:
-            pass
+        if self.f is not None:
+            with contextlib.suppress(OSError):
+                _unlock(self.f)
+            self.f.close()
+            self.f = None

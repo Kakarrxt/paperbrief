@@ -8,7 +8,7 @@ from datetime import date
 import httpx
 import pytest
 
-from paperbrief import deliver, net, store
+from paperbrief import deliver, net
 from paperbrief.config.schema import Email, Feed
 from paperbrief.llm.core import Ledger
 from paperbrief.models import Paper, web_url
@@ -221,12 +221,3 @@ def test_traces_hold_metadata_unless_asked(tmp_path):
         Ledger(None, folder, content=content).trace("rank", Stage(), "SYSTEM", "PROFILE TEXT", {"a": 1}, "", 1.0, 5)
         record = json.loads(next(folder.glob("*.json")).read_text(encoding="utf-8"))
         assert ("user_prompt" in record) is content and record["tokens"] == 5
-
-
-def test_windows_lock_check_never_signals(monkeypatch):
-    monkeypatch.setattr(store.sys, "platform", "win32")
-    monkeypatch.setattr(store.os, "kill", lambda *a: pytest.fail("os.kill must not run on Windows"))
-    monkeypatch.setattr(store, "_alive_windows", lambda pid: True)
-    assert store._runs_paperbrief(1234) is None
-    monkeypatch.setattr(store, "_alive_windows", lambda pid: False)
-    assert store._runs_paperbrief(1234) is False

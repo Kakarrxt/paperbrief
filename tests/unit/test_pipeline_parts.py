@@ -55,7 +55,8 @@ def test_store_and_lock(tmp_path):
                 raise AssertionError("second lock should fail")
         except RuntimeError:
             pass
-    assert not lock.exists()
+    with RunLock(lock):
+        assert lock.read_text(encoding="utf-8") == str(__import__("os").getpid())
 
 
 def test_schedule_files(tmp_path):
@@ -227,12 +228,3 @@ def test_scrub_removes_query_strings_and_secret_values(monkeypatch):
     msg = "403 for url 'https://api.openalex.org/works?api_key=abcdef123456&search=x' token abcdef123456"
     out = scrub(msg)
     assert "abcdef123456" not in out and "api.openalex.org/works?[query removed]" in out
-
-
-def test_lock_owner_command_match():
-    from paperbrief.store import PAPERBRIEF_CMD
-
-    for cmd in ("paperbrief run", "/usr/local/bin/paperbrief run --config x", "python3 -m paperbrief run"):
-        assert PAPERBRIEF_CMD.search(cmd), cmd
-    for cmd in ("/opt/src/paperbrief/.venv/bin/python -c pass", "paperbrief-other", "vim notes"):
-        assert not PAPERBRIEF_CMD.search(cmd), cmd

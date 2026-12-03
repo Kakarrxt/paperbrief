@@ -88,3 +88,17 @@ delivery:
     path = tmp / "paperbrief.yaml"
     path.write_text(cfg, encoding="utf-8")
     return path
+
+
+def hold_lock(path):
+    """A child process that holds the run lock until killed; returns once it has it."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, time; from pathlib import Path; from paperbrief.store import RunLock; "
+        "lock = RunLock(Path(sys.argv[1])); lock.__enter__(); print('locked', flush=True); time.sleep(120)"
+    )
+    child = subprocess.Popen([sys.executable, "-c", code, str(path)], stdout=subprocess.PIPE, text=True)
+    assert child.stdout.readline().strip() == "locked"
+    return child

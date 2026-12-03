@@ -55,6 +55,12 @@ class Paper:
         return keys
 
     @property
+    def legacy_keys(self) -> list[str]:
+        """The title key 0.1.2 and earlier stored (ASCII-only normalisation), looked up so upgrades do not resend."""
+        old = re.sub(r"[^a-z0-9]+", " ", self.title.lower()).strip()
+        return ["title:" + hashlib.sha1(old.encode()).hexdigest()] if old else []
+
+    @property
     def link(self) -> str:
         if self.doi:
             return f"https://doi.org/{self.doi}"
