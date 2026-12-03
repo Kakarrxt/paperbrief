@@ -1,0 +1,48 @@
+# Copy to .github/workflows/paperbrief.yml in a PRIVATE repository that holds your paperbrief.yaml and profile.md.
+# Add secrets in Settings > Secrets and variables > Actions (only the ones your config uses).
+# The CLI providers (claude-cli, codex-cli) need an interactive login, so use a litellm provider here.
+name: PaperBrief
+
+on:
+  schedule:
+    # UTC. 23:00 UTC = 07:00 next day at UTC+8. Weekdays only: "0 23 * * 0-4".
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paperbrief
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "paperbrief[api,pdf]"
+      - name: Run the digest
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PAPERBRIEF_SMTP_PASSWORD: ${{ secrets.PAPERBRIEF_SMTP_PASSWORD }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PAPERBRIEF_CONTACT_EMAIL: ${{ secrets.PAPERBRIEF_CONTACT_EMAIL }}
+        run: paperbrief run --config paperbrief.yaml --force
+      - name: Remember sent papers (and keep the schedule alive)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f paperbrief-data/state/seen.sqlite digests 2>/dev/null || true
+          git diff --cached --quiet || git commit -m "paperbrief: $(date -u +%F)"
+          git push
