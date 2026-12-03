@@ -48,9 +48,15 @@ class RunLock:
         self.max_age = max_age_hours * 3600
 
     def __enter__(self):
-        if self.path.exists() and time.time() - self.path.stat().st_mtime < self.max_age:
-            raise RuntimeError(f"another run holds {self.path} (delete it if no run is active)")
-        self.path.write_text(str(os.getpid()))
+        if self.path.exists() and time.time() - self.path.stat().st_mtime >= self.max_age:
+            self.path.unlink(missing_ok=True)
+        try:
+            # O_EXCL makes check-and-create one step, so two runs started together cannot both get the lock.
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            raise RuntimeError(f"another run holds {self.path} (delete it if no run is active)") from None
+        with os.fdopen(fd, "w") as f:
+            f.write(str(os.getpid()))
         return self
 
     def __exit__(self, *exc):

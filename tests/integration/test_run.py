@@ -238,3 +238,17 @@ def test_one_failed_scoring_batch_does_not_stop_the_run(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="every scoring batch failed"):
         ai.rank(papers, st, Ledger(), floor=0)
 
+
+def test_stale_lock_is_replaced(tmp_path):
+    import os
+    import time
+
+    from paperbrief.store import RunLock
+
+    lock = tmp_path / "run.lock"
+    lock.write_text("123")
+    old = time.time() - 7 * 3600
+    os.utime(lock, (old, old))
+    with RunLock(lock):
+        assert lock.read_text() == str(os.getpid())
+    assert not lock.exists()
