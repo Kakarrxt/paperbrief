@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import email.utils
+import ipaddress
 import logging
 import os
 import socket
 import threading
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
@@ -93,6 +94,8 @@ def get(http: httpx.Client, url: str, tries: int = 4, backoff: float = 20.0, **k
             else:
                 r = http.get(url, **kw)
             if r.status_code < 500 and r.status_code != 429:
+                if kw.get("follow_redirects") is False and r.is_redirect:
+                    return r
                 return r.raise_for_status()
         except httpx.TransportError:
             # A host that does not resolve while the network is up is a dead feed, not a blip: fail now.
@@ -121,6 +124,44 @@ def _retry_after(r: httpx.Response | None) -> float | None:
             return None
         seconds = (when - datetime.now(timezone.utc)).total_seconds()
     return min(max(seconds, 0.0), MAX_RETRY_AFTER)
+
+
+class NotPublic(httpx.HTTPError):
+    """A URL from feed text points at this machine or a private network."""
+
+
+def _ips(host: str) -> list[str]:
+    try:
+        return [str(info[4][0]) for info in socket.getaddrinfo(host, None)]
+    except OSError:
+        return []
+
+
+def is_public(url: str) -> bool:
+    """True if the URL is http(s) and its host resolves only to public addresses. An unresolvable host is let
+    through: the request then fails on its own."""
+    parts = urlparse(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    host = parts.hostname.strip("[]")
+    try:
+        addrs = [host] if ipaddress.ip_address(host) else []
+    except ValueError:
+        addrs = _ips(host)
+    return all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
+
+
+def get_public(http: httpx.Client, url: str, tries: int = 1, hops: int = 5, **kw) -> httpx.Response:
+    """GET a URL that came from feed or paper text. Each redirect is checked too, so a feed cannot point PaperBrief
+    at a local service or a cloud metadata address."""
+    for _ in range(hops + 1):
+        if not is_public(url):
+            raise NotPublic(f"refused a non-public or non-web address: {urlparse(url).hostname or url}")
+        r = get(http, url, tries=tries, follow_redirects=False, **kw)
+        if not r.is_redirect:
+            return r
+        url = urljoin(url, r.headers.get("location", ""))
+    raise NotPublic(f"too many redirects from {urlparse(url).hostname}")
 
 
 def wait_for_network(max_minutes: int, probe: str = "doi.org") -> bool:

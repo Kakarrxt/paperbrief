@@ -41,6 +41,7 @@ def offline(monkeypatch):
     monkeypatch.setattr(net, "client", fake_client)
     monkeypatch.setattr(net, "POLITE_HOSTS", {})
     monkeypatch.setattr(net, "wait_for_network", lambda *a, **k: True)
+    monkeypatch.setattr(net, "_ips", lambda host: [])  # no DNS in tests; literal IP addresses are still checked
     monkeypatch.setattr("time.sleep", lambda *_: None)
 
     def no_network(self, address):

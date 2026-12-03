@@ -23,7 +23,7 @@ def _paragraphs(soup: BeautifulSoup, root=None) -> str:
 
 def landing_abstract(p: Paper, http: httpx.Client) -> str:
     try:
-        soup = BeautifulSoup(net.get(http, p.url or p.link, tries=1).text, "html.parser")
+        soup = BeautifulSoup(net.get_public(http, p.url or p.link).text, "html.parser")
     except Exception:
         return ""
     best = ""
@@ -56,7 +56,7 @@ def _arxiv(aid: str, http: httpx.Client) -> str:
 
 
 def _jats(url: str, http: httpx.Client) -> str:
-    soup = BeautifulSoup(net.get(http, url, tries=1).text, "html.parser")
+    soup = BeautifulSoup(net.get_public(http, url).text, "html.parser")
     return _paragraphs(soup, soup.find("body"))
 
 
@@ -70,7 +70,7 @@ def _unpaywall_pdf(doi: str, http: httpx.Client) -> str:
 
 
 def _url_text(url: str, http: httpx.Client) -> str:
-    r = net.get(http, url, tries=1)
+    r = net.get_public(http, url)
     if "pdf" in r.headers.get("content-type", ""):
         try:
             import pymupdf
