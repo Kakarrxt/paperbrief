@@ -33,7 +33,7 @@ journals + preprints → new papers → keyword filter → AI score 0-10 → AI 
 8. [How it works](#how-it-works)
 9. [Safety, privacy and costs](#safety-privacy-and-costs)
 10. [Troubleshooting](#troubleshooting)
-11. [Contributing](#contributing) · [Roadmap](docs/roadmap.md) · [License](#license)
+11. [Contributing](#contributing) · [Roadmap](https://github.com/Kakarrxt/paperbrief/blob/main/docs/roadmap.md) · [License](#license)
 
 ---
 
@@ -59,7 +59,7 @@ Optional extras:
 
 ## Choose how to set up
 
-Every setup path writes the same file, `paperbrief.yaml`, which you can edit by hand at any time. Every option is commented in the file and explained in [docs/configuration.md](docs/configuration.md).
+Every setup path writes the same file, `paperbrief.yaml`, which you can edit by hand at any time. Every option is commented in the file and explained in [docs/configuration.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/configuration.md).
 
 | Path | Command | Best for |
 |---|---|---|
@@ -67,10 +67,10 @@ Every setup path writes the same file, `paperbrief.yaml`, which you can edit by 
 | Let the AI draft it | `paperbrief init --ai "I study X with Y methods" --seeds 10.1038/... 2401.01234` | A fast start. The AI writes your profile, keywords and pack choice from your words and a few papers you like; you review the result |
 | No questions | `paperbrief init --non-interactive --preset claude-cli --packs ml,cs` | Scripts and servers |
 | Copy an example | `cp examples/paperbrief.ml.yaml paperbrief.yaml` | People who like editing YAML |
-| GitHub Actions | copy [`templates/github-actions/paperbrief.yml`](templates/github-actions/paperbrief.yml) | When no computer can stay on |
+| GitHub Actions | copy [`templates/github-actions/paperbrief.yml`](https://github.com/Kakarrxt/paperbrief/blob/main/templates/github-actions/paperbrief.yml) | When no computer can stay on |
 | Docker | `docker run --rm -v "$PWD:/config" paperbrief run` | Servers |
 
-Any AI assistant (Claude Code, Codex, ChatGPT, …) can edit `paperbrief.yaml` and `profile.md` for you. Point it at [docs/setup-with-ai.md](docs/setup-with-ai.md), which gives it the rules.
+Any AI assistant (Claude Code, Codex, ChatGPT, …) can edit `paperbrief.yaml` and `profile.md` for you. Point it at [docs/setup-with-ai.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/setup-with-ai.md), which gives it the rules.
 
 ## Choose your AI
 
@@ -105,7 +105,7 @@ models:
 
 `effort` is `low`, `medium` or `high`. It maps to each provider's own setting: Claude Code `--effort`, Codex `model_reasoning_effort`, LiteLLM `reasoning_effort`.
 
-Model names change often. `paperbrief doctor` checks yours by making one tiny test call per model. Details: [docs/models-and-effort.md](docs/models-and-effort.md).
+Model names change often. `paperbrief doctor` checks yours by making one tiny test call per model. Details: [docs/models-and-effort.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/models-and-effort.md).
 
 ## Choose your sources
 
@@ -125,7 +125,7 @@ sources:
 
 **High-volume feeds** (`filter: true`) pass through the keyword filter first, so the AI only scores papers near your interests.
 
-See [docs/sources-and-packs.md](docs/sources-and-packs.md). `paperbrief sources check` tests every pack URL.
+See [docs/sources-and-packs.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/sources-and-packs.md). `paperbrief sources check` tests every pack URL.
 
 ## Choose when it runs
 
@@ -141,7 +141,7 @@ schedule:
 
 Manage it with `paperbrief schedule install | status | show | remove`.
 
-The computer must be on and logged in at run time. A run missed while the computer was asleep runs when it wakes. Details and GitHub Actions setup: [docs/scheduling.md](docs/scheduling.md).
+The computer must be on and logged in at run time. A run missed while the computer was asleep runs when it wakes. Details and GitHub Actions setup: [docs/scheduling.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/scheduling.md).
 
 ## Choose where it goes
 
@@ -156,7 +156,7 @@ Turn on any number of channels:
 | Markdown | A folder of dated notes with `save` checkboxes (works with Obsidian) |
 | Web page + RSS | A static site folder you can publish with GitHub Pages |
 
-The email is built to read well on phones and in Outlook. It has an overview, a contents list, colour-coded sections and one card per paper. Details: [docs/delivery.md](docs/delivery.md).
+The email is built to read well on phones and in Outlook. It has an overview, a contents list, colour-coded sections and one card per paper. Details: [docs/delivery.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/delivery.md).
 
 ## Commands
 
@@ -186,7 +186,7 @@ The email is built to read well on phones and in Outlook. It has an overview, a 
 6. **Edit and overview** (optional): plain, consistent wording and a "Today at a glance".
 7. **Deliver**, then mark the papers as sent. If delivery fails, nothing is marked, so the next run retries.
 
-Every AI call is logged in `paperbrief-data/logs/trace/<run>/` with its prompt, answer, model, tokens and time. The digest footer shows that run's AI usage. Architecture: [docs/architecture.md](docs/architecture.md).
+Every AI call is logged in `paperbrief-data/logs/trace/<run>/` with its prompt, answer, model, tokens and time. The digest footer shows that run's AI usage. Architecture: [docs/architecture.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/architecture.md).
 
 ## Safety, privacy and costs
 
@@ -206,7 +206,7 @@ Every AI call is logged in `paperbrief-data/logs/trace/<run>/` with its prompt, 
   - failure notices;
   - catch-up after missed days.
 
-AI briefs can be wrong. Check the paper before you rely on a claim. See [docs/privacy-and-terms.md](docs/privacy-and-terms.md).
+AI briefs can be wrong. Check the paper before you rely on a claim. See [docs/privacy-and-terms.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/privacy-and-terms.md).
 
 ## Troubleshooting
 
@@ -219,11 +219,11 @@ AI briefs can be wrong. Check the paper before you rely on a claim. See [docs/pr
 | Scheduled run never happens | Run `paperbrief schedule status`. On macOS, move the folder out of Documents and keep the Mac awake |
 | Too many or too few papers | Raise or lower `selection.min_score`; tune `interests.keywords` |
 
-More: [docs/troubleshooting.md](docs/troubleshooting.md) and [docs/faq.md](docs/faq.md).
+More: [docs/troubleshooting.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/troubleshooting.md) and [docs/faq.md](https://github.com/Kakarrxt/paperbrief/blob/main/docs/faq.md).
 
 ## Contributing
 
-New source packs, providers, delivery channels and fixes are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues as described in [SECURITY.md](SECURITY.md).
+New source packs, providers, delivery channels and fixes are welcome. Read [CONTRIBUTING.md](https://github.com/Kakarrxt/paperbrief/blob/main/CONTRIBUTING.md) and the [Code of Conduct](https://github.com/Kakarrxt/paperbrief/blob/main/CODE_OF_CONDUCT.md). Report security issues as described in [SECURITY.md](https://github.com/Kakarrxt/paperbrief/blob/main/SECURITY.md).
 
 ## Related projects
 
@@ -238,4 +238,4 @@ What PaperBrief adds:
 
 ## License
 
-[Apache-2.0](LICENSE). If PaperBrief helps your research, you can cite it with [CITATION.cff](CITATION.cff). Thank you to arXiv for use of its open access interoperability.
+[Apache-2.0](https://github.com/Kakarrxt/paperbrief/blob/main/LICENSE). If PaperBrief helps your research, you can cite it with [CITATION.cff](https://github.com/Kakarrxt/paperbrief/blob/main/CITATION.cff). Thank you to arXiv for use of its open access interoperability.
