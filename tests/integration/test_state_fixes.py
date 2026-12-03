@@ -98,9 +98,10 @@ def test_each_config_file_owns_its_state_folder(tmp_path):
     st2 = loader.load(str(lab))
     assert st2.data_dir == tmp_path / "paperbrief-data-lab.yaml"
     assert runner.open_store(st2).get("last_success") is None  # a new profile starts empty: nothing copied
-    moved = tmp_path / "moved"
-    (tmp_path).rename(tmp_path.parent / (tmp_path.name + "-x"))
-    moved = tmp_path.parent / (tmp_path.name + "-x")
+    import shutil
+
+    moved = tmp_path.parent / (tmp_path.name + "-moved")  # a copy: Windows cannot move a folder with an open database
+    shutil.copytree(tmp_path, moved)
     assert loader.load(str(moved / "paperbrief.yaml")).data_dir == moved / "paperbrief-data"
 
 
