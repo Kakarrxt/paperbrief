@@ -138,8 +138,9 @@ def test_add_command(tmp_path, monkeypatch):
         main(["add", "--config", str(path), "--dry-run", "a1", "a2"])
     except SystemExit as e:
         assert e.code == 0
-    md = next((tmp_path / "digests").glob("*.md")).read_text()
-    assert "Added a1" in md and "Added a2" in md
+    page = next((tmp_path / "paperbrief-data" / "out").glob("* added.html")).read_text()
+    assert "Added a1" in page and "Added a2" in page
+    assert not (tmp_path / "digests").exists()
 
 
 def test_site_index_keeps_history(tmp_path):
@@ -310,3 +311,32 @@ def test_rank_ignores_ids_from_other_batches(tmp_path, monkeypatch):
     papers = [Paper(title=f"Paper number {i}", url="u", source="s", venue="v") for i in range(2)]
     kept = ai.rank(papers, st, Ledger(), floor=0)
     assert [p.title for p in kept] == ["Paper number 1"]
+
+
+def test_preview_writes_no_markdown_or_site(tmp_path):
+    st = load(tmp_path)
+    assert runner.run(st, dry_run=True, force=True) == 0
+    assert (st.data_dir / "out" / f"{date.today().isoformat()}.html").exists()
+    assert not (tmp_path / "digests").exists() and not (tmp_path / "site").exists()
+
+
+def test_litellm_uses_a_keyring_key(monkeypatch):
+    import sys
+    import types
+
+    from paperbrief.config.schema import Stage
+    from paperbrief.llm import engines
+
+    sent = {}
+
+    def completion(**kw):
+        sent.update(kw)
+        msg = types.SimpleNamespace(content='{"ok": "yes"}')
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg)], usage=None)
+
+    fake = types.SimpleNamespace(completion=completion, completion_cost=lambda **k: 0.0)
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(engines.secrets, "get", lambda name: "kr-key" if name == "ANTHROPIC_API_KEY" else "")
+    engines.litellm_call(Stage(provider="litellm", model="anthropic/claude-x"), "s", "p", {"type": "object"})
+    assert sent["api_key"] == "kr-key"

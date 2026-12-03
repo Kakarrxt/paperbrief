@@ -168,7 +168,7 @@ def write_site(st: Settings, ctx: dict) -> Path:
 
 
 def deliver(st: Settings, ctx: dict, dry_run: bool = False) -> tuple[list[str], list[str]]:
-    """Returns (channels done, channel errors). Files are written even in a dry run.
+    """Returns (channels done, channel errors). A dry run writes only the preview HTML.
 
     ctx["added"] marks papers from `paperbrief add`: they get their own preview file and stay off the daily site.
     """
@@ -180,12 +180,13 @@ def deliver(st: Settings, ctx: dict, dry_run: bool = False) -> tuple[list[str], 
     preview = st.dir("out") / f"{ctx['day']}{' added' if added else ''}.html"
     preview.write_text(html)
     done.append(f"preview:{preview}")
+    if dry_run:
+        # A preview never touches the Markdown folder (often a notes vault) or a served site.
+        return done, errors
     if d.markdown.enabled:
         done.append(f"markdown:{write_markdown(st, ctx)}")
     if d.site.enabled and not added:
         done.append(f"site:{write_site(st, ctx)}")
-    if dry_run:
-        return done, errors
     subject = f"{ctx['title']}: {ctx['count']} papers · {datetime.now():%a %d %b}"
     if d.email.enabled:
         try:

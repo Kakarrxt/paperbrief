@@ -515,7 +515,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     for name, helptext in (("run", "fetch, score, brief and deliver (what the scheduler runs)"),):
         p = with_config(sub.add_parser(name, help=helptext))
-        p.add_argument("--dry-run", action="store_true", help="write files but send nothing and remember nothing")
+        p.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="write only the preview HTML; send nothing, write no Markdown or site, remember nothing",
+        )
         p.add_argument("--force", action="store_true", help="run even if today is not a scheduled day")
         p.add_argument("--since", help="start date YYYY-MM-DD for API sources (default: last successful run)")
         p.add_argument("-v", "--verbose", action="store_true")

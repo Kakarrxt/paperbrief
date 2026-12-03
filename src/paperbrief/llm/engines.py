@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from paperbrief import secrets
 from paperbrief.config.schema import Stage
 from paperbrief.llm.core import AUTH_WORDS, AuthError, ModelNotFound, extract_json, strict_schema
 
@@ -110,6 +111,15 @@ def codex_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dic
         return extract_json(out_path.read_text()), tokens, 0.0
 
 
+# LiteLLM reads these from the environment; a key stored with `paperbrief secret set` is passed explicitly.
+API_KEY_ENV = {
+    "anthropic/": "ANTHROPIC_API_KEY",
+    "openai/": "OPENAI_API_KEY",
+    "gemini/": "GEMINI_API_KEY",
+    "openrouter/": "OPENROUTER_API_KEY",
+}
+
+
 def litellm_call(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dict, int, float]:
     try:
         import litellm
@@ -132,6 +142,11 @@ def litellm_call(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[
     }
     if stage.max_tokens:
         kwargs["max_tokens"] = stage.max_tokens
+    key_env = next((env for prefix, env in API_KEY_ENV.items() if stage.model.startswith(prefix)), "")
+    if key_env and not os.environ.get(key_env):
+        key = secrets.get(key_env)
+        if key:
+            kwargs["api_key"] = key
     if not stage.model.startswith("ollama/"):
         kwargs["reasoning_effort"] = stage.effort
     try:
