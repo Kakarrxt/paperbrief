@@ -155,59 +155,100 @@ def _digest(*parts: str) -> str:
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
 
 
-def destination(st: Settings, channel: str) -> str:
-    """A fingerprint of where a channel sends now. It holds no secret: webhook URLs and tokens are hashed."""
+def _address(a: str) -> str:
+    local, _, domain = a.strip().rpartition("@")
+    return f"{local}@{domain.lower()}" if local else a.strip()
+
+
+def target(st: Settings, channel: str) -> dict | None:
+    """Where a channel sends right now, resolved once per attempt: {"fp": fingerprint, ...what sending needs}.
+
+    None when a secret it needs is not available (a locked keyring, a missing variable). The fingerprint holds no
+    secret: webhook URLs and bot tokens are hashed.
+    """
     d = st.config.delivery
     if channel == "email":
         e = d.email
-        return _digest("email", e.method, e.sender or e.username or "", *sorted(a.lower() for a in e.to))
-    if channel == "slack":
-        return _digest("slack", get(d.slack.url_env))
-    if channel == "discord":
-        return _digest("discord", get(d.discord.url_env))
+        host, port = (e.host, e.port) if e.smtp_preset == "custom" else SMTP_PRESETS[e.smtp_preset]
+        rcpt = sorted(_address(a) for a in e.to)
+        return {"fp": _digest("email", e.method, str(e.host or host), str(e.port or port), e.sender or "", *rcpt)}
+    if channel in ("slack", "discord"):
+        url = get((d.slack if channel == "slack" else d.discord).url_env)
+        return {"fp": _digest(channel, url), "url": url} if url else None
     if channel == "telegram":
-        return _digest("telegram", get(d.telegram.token_env), get(d.telegram.chat_id_env))
-    return ""
+        token, chat = get(d.telegram.token_env), get(d.telegram.chat_id_env)
+        if not (token and chat):
+            return None
+        return {
+            "fp": _digest("telegram", token, chat),
+            "url": f"https://api.telegram.org/bot{token}/sendMessage",
+            "chat": chat,
+        }
+    return None
 
 
-def send_one(st: Settings, channel: str, payload: dict, done_parts: int = 0, on_part=None) -> None:
-    """Send one channel. Split chat messages skip the first done_parts parts and report each part sent."""
+def _secret_names(st: Settings, channel: str) -> str:
     d = st.config.delivery
+    return {
+        "slack": d.slack.url_env,
+        "discord": d.discord.url_env,
+        "telegram": f"{d.telegram.token_env} and {d.telegram.chat_id_env}",
+    }.get(channel, channel)
+
+
+def destination(st: Settings, channel: str) -> str:
+    """The fingerprint of where a channel sends now; empty when a secret it needs is missing."""
+    t = target(st, channel)
+    return t["fp"] if t else ""
+
+
+def send_one(
+    st: Settings, channel: str, payload: dict, done_parts: int = 0, on_part=None, to: dict | None = None
+) -> None:
+    """Send one channel to the resolved target `to`. Split chat messages skip the first done_parts parts."""
+    d = st.config.delivery
+    to = to if to is not None else target(st, channel)
     if channel == "email":
         send_email(d.email, payload["subject"], payload["text"], payload.get("html"), payload.get("email_to"))
         return
-    if channel == "slack":
-        _post(get(d.slack.url_env) or _missing(d.slack.url_env), {"text": _slack_text(payload["chat"])})
+    if to is None:
+        _missing(_secret_names(st, channel))
         return
-    parts: list[tuple[str, dict]]
+    if channel == "slack":
+        _post(to["url"], {"text": _slack_text(payload["chat"])})
+        return
+    parts: list[dict]
     if channel == "discord":
-        url = get(d.discord.url_env) or _missing(d.discord.url_env)
-        parts = [(url, {"content": part, "allowed_mentions": {"parse": []}}) for part in _chunks(payload["chat"], 1900)]
+        parts = [{"content": part, "allowed_mentions": {"parse": []}} for part in _chunks(payload["chat"], 1900)]
     elif channel == "telegram":
-        token, chat = get(d.telegram.token_env), get(d.telegram.chat_id_env)
-        if not (token and chat):
-            _missing(f"{d.telegram.token_env} and {d.telegram.chat_id_env}")
-        url = f"https://api.telegram.org/bot{token}/sendMessage"
         parts = [
-            (url, {"chat_id": chat, "text": part, "disable_web_page_preview": True})
+            {"chat_id": to["chat"], "text": part, "disable_web_page_preview": True}
             for part in _chunks(payload["chat"], 3900)
         ]
     else:
         raise DeliveryError(f"unknown channel {channel}")
-    for i, (url, body) in enumerate(parts):
+    for i, body in enumerate(parts):
         if i < done_parts:
             continue
-        _post(url, body)
+        _post(to["url"], body)
         if on_part:
             on_part(i + 1)
 
 
 def send_all(
-    st: Settings, payload: dict, todo: list[str], on_done=None, parts: dict | None = None, on_part=None, on_refused=None
+    st: Settings,
+    payload: dict,
+    todo: list[str],
+    on_done=None,
+    parts: dict | None = None,
+    on_part=None,
+    on_refused=None,
+    targets: dict | None = None,
 ) -> tuple[list[str], list[str]]:
     """Each channel on its own: one failure never stops the others. Returns (done, errors)."""
     done, errors = [], []
     parts = parts or {}
+    targets = targets or {}
     for channel in todo:
         try:
             send_one(
@@ -216,6 +257,7 @@ def send_all(
                 payload,
                 parts.get(channel, 0),
                 (lambda n, ch=channel: on_part(ch, n)) if on_part else None,
+                targets.get(channel) if channel in targets else target(st, channel),
             )
         except Refused as exc:
             if on_refused:
@@ -316,7 +358,7 @@ def payload(ctx: dict) -> dict:
 
 
 def _send_queued(
-    st: Settings, store: Store, box: str, data: dict, todo: list[str], parts: dict
+    st: Settings, store: Store, box: str, data: dict, todo: list[str], parts: dict, targets: dict
 ) -> tuple[list[str], list[str]]:
     def refused(addresses: list[str]) -> None:
         store.outbox_payload(box, {**data, "email_to": addresses})
@@ -329,6 +371,7 @@ def _send_queued(
         parts=parts,
         on_part=lambda ch, n: store.outbox_part(box, ch, n),
         on_refused=refused,
+        targets=targets,
     )
 
 
@@ -340,36 +383,49 @@ def publish(st: Settings, store: Store, ctx: dict, papers: list[Paper]) -> tuple
     """
     done = write_local(st, ctx)
     data, todo = payload(ctx), channels(st)
-    box = store.outbox_add(data, {ch: destination(st, ch) for ch in todo}, papers)
+    targets = {ch: target(st, ch) for ch in todo}
+    box = store.outbox_add(data, {ch: (t["fp"] if t else "") for ch, t in targets.items()}, papers)
     if box is None:
         return done, []
-    sent, errors = _send_queued(st, store, box, data, todo, {})
+    sent, errors = _send_queued(st, store, box, data, todo, {}, targets)
     if errors:
         store.outbox_failed(box, "; ".join(errors))
     return done + sent, errors
 
 
 def retry_outbox(st: Settings, store: Store) -> tuple[list[str], list[str]]:
-    """Send what earlier runs could not. A channel turned off since, or now pointing elsewhere, is dropped."""
+    """Send what earlier runs could not.
+
+    A channel turned off since, or now pointing somewhere else, is dropped. A channel whose secret is missing right
+    now is kept for the next run. A digest dropped after OUTBOX_DAYS is saved in paperbrief-data/out.
+    """
     done, errors = [], []
     pending, dropped = store.outbox()
-    for box in dropped:
-        msg = f"digest {box} was not delivered within {OUTBOX_DAYS} days and was dropped; its papers can come again"
+    for q in dropped:
+        page = st.dir("out") / f"{q.id} undelivered.html"
+        page.write_text(q.payload.get("html") or q.payload.get("text") or q.payload.get("chat", ""), encoding="utf-8")
+        msg = f"a digest could not be sent to {', '.join(q.todo)} for {OUTBOX_DAYS} days; it is saved as {page}"
         log.error(msg)
         errors.append(msg)
     enabled = set(channels(st))
     for q in pending:
-        go = []
+        go, targets = [], {}
         for ch in q.todo:
+            now = target(st, ch)
+            before = q.dest.get(ch, "")
             if ch not in enabled:
                 log.warning("digest %s: %s is turned off; not sending it there", q.id, ch)
-            elif q.dest.get(ch) != destination(st, ch):
+            elif now is None:
+                errors.append(f"{ch}: missing secret {_secret_names(st, ch)}; the digest waits for the next run")
+                continue
+            elif before and before != now["fp"]:
                 log.warning("digest %s: %s now goes somewhere else; the old digest is not sent there", q.id, ch)
             else:
                 go.append(ch)
+                targets[ch] = now
                 continue
             store.outbox_done(q.id, ch)
-        sent, errs = _send_queued(st, store, q.id, q.payload, go, q.parts)
+        sent, errs = _send_queued(st, store, q.id, q.payload, go, q.parts, targets)
         done += [f"{ch} (digest {q.id})" for ch in sent]
         errors += errs
         if errs:
