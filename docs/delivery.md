@@ -58,7 +58,7 @@ delivery:
   site: {enabled: true, folder: site, title: "My PaperBrief", base_url: "https://you.github.io/papers", rss: true}
 ```
 
-The folder gets `index.html` (the latest digest), one dated page per run (`<date> <HHMM>.html` for a second run that day), `digests.json` and `feed.xml`. Publish it with GitHub Pages or any static host.
+The folder gets `index.html` (the latest digest), one dated page per run (`<date>-<HHMM>.html` for a second run that day), `digests.json` and `feed.xml`. Publish it with GitHub Pages or any static host.
 
 Every run also keeps an HTML copy in `paperbrief-data/out/`; `paperbrief open` shows the newest one.
 

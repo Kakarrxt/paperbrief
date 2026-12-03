@@ -186,10 +186,12 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         # (unfiltered feeds) is dropped, or a feed that always lists the same papers would return them forever.
         held = {id(p) for p in overflow if p.matched}
         to_hold = candidates + [p for p in overflow if p.matched]
+        later = "not kept (a preview keeps nothing)" if dry_run else "held for the next run"
         if overflow:
             log.info(
-                "over interests.max_candidates: %d matching papers held for the next run, %d unmatched papers skipped",
+                "over interests.max_candidates: %d matching papers %s, %d unmatched papers skipped",
                 len(held),
+                later,
                 len(overflow) - len(held),
             )
         stage = "abstracts"
@@ -198,7 +200,7 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         selected = ai.rank(candidates, st, ledger) if candidates else []
         unscored = [p for p in candidates if p.score == ai.UNSCORED]
         if unscored:
-            log.warning("%d candidates were not scored; they are held for the next run", len(unscored))
+            log.warning("%d candidates were not scored and are %s", len(unscored), later)
             held |= {id(p) for p in unscored}
         for p in selected:
             log.info("selected %2d/10 [%s] %s | %s", p.score, p.group, p.title[:90], p.reason, extra=DETAIL)

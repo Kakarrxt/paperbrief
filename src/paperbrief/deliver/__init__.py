@@ -173,14 +173,14 @@ def send_chat(st: Settings, body: str) -> tuple[list[str], list[str]]:
     return send_all(st, {"chat": body}, [c for c in channels(st) if c in CHAT])
 
 
-def _free(folder: Path, stem: str, suffix: str, stamp: str) -> Path:
-    """`stem.suffix`, or `stem stamp.suffix` when an earlier run of the day already wrote that name."""
+def _free(folder: Path, stem: str, suffix: str, stamp: str, sep: str = " ") -> Path:
+    """`stem.suffix`, or `stem<sep>stamp.suffix` when an earlier run of the day already wrote that name."""
     path = folder / f"{stem}{suffix}"
     if not path.exists():
         return path
-    path, n = folder / f"{stem} {stamp}{suffix}", 2
+    path, n = folder / f"{stem}{sep}{stamp}{suffix}", 2
     while path.exists():
-        path, n = folder / f"{stem} {stamp} ({n}){suffix}", n + 1
+        path, n = folder / f"{stem}{sep}{stamp}{sep}{n}{suffix}", n + 1
     return path
 
 
@@ -196,7 +196,7 @@ def write_markdown(st: Settings, ctx: dict) -> Path:
 def write_site(st: Settings, ctx: dict) -> Path:
     cfg = st.config.delivery.site
     folder = st.out_path(cfg.folder)
-    page = _free(folder, ctx["day"], ".html", ctx["stamp"])
+    page = _free(folder, ctx["day"], ".html", ctx["stamp"], sep="-")  # site pages are URLs: no spaces
     html = render.site_html(ctx)
     page.write_text(html, encoding="utf-8")
     (folder / "index.html").write_text(html, encoding="utf-8")

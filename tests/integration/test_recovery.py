@@ -172,7 +172,9 @@ def test_second_digest_of_the_day_gets_its_own_files(tmp_path):
     second = deliver.write_local(st, dict(ctx))
     assert first[0].endswith("2026-12-03.html") and second[0].endswith("2026-12-03 1700.html")
     pages = json.loads((tmp_path / "site" / "digests.json").read_text(encoding="utf-8"))
-    assert [p["file"] for p in pages] == ["2026-12-03 1700.html", "2026-12-03.html"]
+    assert [p["file"] for p in pages] == ["2026-12-03-1700.html", "2026-12-03.html"]
+    third = deliver.write_local(st, dict(ctx))
+    assert third[0].endswith("2026-12-03 1700 2.html") and third[-1].endswith("2026-12-03-1700-2.html")
 
 
 def test_add_waits_for_a_running_job(tmp_path, monkeypatch):
