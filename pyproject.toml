@@ -1,8 +1,7 @@
 [project]
 name = "paperbrief"
-dynamic = ["version"]
+dynamic = ["version", "readme"]
 description = "Daily AI briefs of new research papers from journals, arXiv, bioRxiv and more, for any field."
-readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
@@ -62,8 +61,23 @@ Changelog = "https://github.com/Kakarrxt/paperbrief/blob/main/CHANGELOG.md"
 Releases = "https://github.com/Kakarrxt/paperbrief/releases"
 
 [build-system]
-requires = ["hatchling>=1.26"]
+requires = ["hatchling>=1.26", "hatch-fancy-pypi-readme>=24"]
 build-backend = "hatchling.build"
+
+# PyPI does not resolve repository-relative paths: rewrite README links and images to absolute GitHub URLs.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'src="(?!https?://)([^"]+)"'
+replacement = 'src="https://raw.githubusercontent.com/Kakarrxt/paperbrief/main/\1"'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#|mailto:)([^)\s]+)\)'
+replacement = '](https://github.com/Kakarrxt/paperbrief/blob/main/\1)'
 
 [tool.hatch.version]
 path = "src/paperbrief/__init__.py"
