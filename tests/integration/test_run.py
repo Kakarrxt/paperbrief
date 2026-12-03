@@ -1,0 +1,136 @@
+import json
+from datetime import date
+
+from paperbrief import deliver
+from paperbrief.cli import main
+from paperbrief.config import loader
+from paperbrief.pipeline import run as runner
+from paperbrief.store import Store
+from tests.conftest import write_config
+
+
+def load(tmp_path, **kw):
+    st = loader.load(str(write_config(tmp_path, **kw)))
+    runner.setup_logging(st)
+    return st
+
+
+def test_full_run_with_mock_engine(tmp_path):
+    st = load(tmp_path)
+    assert runner.run(st, force=True) == 0
+    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    assert "## Top picks" in md and "Mock plain summary" in md
+    assert (tmp_path / "site" / "index.html").exists()
+    feed = (tmp_path / "site" / "feed.xml").read_text()
+    assert "https://example.test/" in feed
+    assert (st.data_dir / "out" / f"{date.today().isoformat()}.html").exists()
+    traces = list((st.data_dir / "logs" / "trace").glob("*/*.json"))
+    assert any("rank" in t.name for t in traces) and any("brief" in t.name for t in traces)
+    store = Store(st.data_dir / "state" / "seen.sqlite")
+    assert store.get("last_success") == date.today().isoformat() and store.count() >= 6
+
+
+def test_second_run_sends_nothing_new(tmp_path):
+    st = load(tmp_path)
+    assert runner.run(st, force=True) == 0
+    before = len(list((tmp_path / "digests").glob("*.md")))
+    assert runner.run(st, force=True) == 0
+    assert len(list((tmp_path / "digests").glob("*.md"))) == before
+
+
+def test_dry_run_remembers_nothing(tmp_path):
+    st = load(tmp_path)
+    assert runner.run(st, dry_run=True, force=True) == 0
+    assert Store(st.data_dir / "state" / "seen.sqlite").get("last_success") is None
+
+
+def test_not_a_scheduled_day(tmp_path):
+    st = load(tmp_path)
+    st.config.schedule.days = []
+    assert runner.run(st) == 0
+    assert not (tmp_path / "digests").exists()
+
+
+def test_failing_feed_still_delivers(tmp_path):
+    feeds = '  feeds:\n    - {name: Bad, type: rss, url: "https://broken.test/x"}\n    - {name: Good, type: rss, url: "https://example.test/nature.rss"}'
+    st = load(tmp_path, feeds=feeds)
+    assert runner.run(st, force=True) == 0
+    assert "feed failed: Bad" in next((tmp_path / "digests").glob("*.md")).read_text()
+
+
+def test_budget_cap_still_delivers(tmp_path):
+    st = load(tmp_path, extra="budget: {max_calls: 2}")
+    assert runner.run(st, force=True) == 0
+    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    assert "The AI brief failed" in md
+
+
+def test_lock_blocks_overlap(tmp_path):
+    st = load(tmp_path)
+    (st.dir("state") / "run.lock").write_text("123")
+    assert runner.run(st, force=True) == 4
+
+
+def test_delivery_failure_is_not_marked_seen(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    st.config.delivery.email.enabled = True
+    st.config.delivery.email.sender = "a@example.com"
+    st.config.delivery.email.to = ["b@example.com"]
+    sent = []
+    monkeypatch.setattr(
+        deliver, "send_email", lambda *a, **k: (_ for _ in ()).throw(deliver.DeliveryError("smtp down"))
+    )
+    monkeypatch.setattr(deliver, "send_chat", lambda st, body: sent.append(body) or [])
+    assert runner.run(st, force=True) == 1
+    assert Store(st.data_dir / "state" / "seen.sqlite").get("last_success") is None
+
+
+def test_cli_init_non_interactive_then_preview(tmp_path, capsys):
+    try:
+        main(["init", "--dir", str(tmp_path), "--non-interactive", "--preset", "mock", "--packs", "ml"])
+    except SystemExit as e:
+        assert e.code == 0
+    cfg = (tmp_path / "paperbrief.yaml").read_text()
+    assert "preset: mock" in cfg and '["ml"]' in cfg
+    assert (tmp_path / ".env").exists() and (tmp_path / ".gitignore").read_text().startswith(".env")
+    st = loader.load(str(tmp_path / "paperbrief.yaml"))
+    assert st.stages["rank"].provider == "mock" and len(st.feeds) == 5
+
+
+def test_cli_config_and_cost(tmp_path, capsys):
+    path = write_config(tmp_path)
+    for argv in (
+        ["config", "--config", str(path)],
+        ["cost", "--config", str(path)],
+        ["schedule", "show", "--config", str(path)],
+    ):
+        try:
+            main(argv)
+        except SystemExit as e:
+            assert e.code == 0
+    out = capsys.readouterr().out
+    assert "rank" in out and "tokens" in out
+
+
+def test_add_command(tmp_path, monkeypatch):
+    from paperbrief.models import Paper
+    from paperbrief.sources import resolve as res
+
+    monkeypatch.setattr(
+        res, "resolve", lambda i, http: Paper(title=f"Added {i}", url="u", source="added", venue="v", doi=f"10.9/{i}")
+    )
+    path = write_config(tmp_path)
+    monkeypatch.setattr("paperbrief.sources.resolve.resolve", res.resolve)
+    try:
+        main(["add", "--config", str(path), "--dry-run", "a1", "a2"])
+    except SystemExit as e:
+        assert e.code == 0
+    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    assert "Added a1" in md and "Added a2" in md
+
+
+def test_site_index_keeps_history(tmp_path):
+    st = load(tmp_path)
+    runner.run(st, force=True)
+    items = json.loads((tmp_path / "site" / "digests.json").read_text())
+    assert items[0]["file"].endswith(".html")

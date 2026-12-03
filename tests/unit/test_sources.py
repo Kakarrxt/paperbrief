@@ -1,0 +1,65 @@
+from datetime import date, timedelta
+
+from paperbrief import net
+from paperbrief.config.schema import Feed
+from paperbrief.sources import fetch_all, fetch_one
+
+SINCE = date.today() - timedelta(days=1)
+
+
+def one(**kw):
+    with net.client() as http:
+        return fetch_one(Feed(**kw), http, SINCE)
+
+
+def test_rss_parses_doi_and_skips_news():
+    papers = one(name="X", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"])
+    assert len(papers) == 1
+    p = papers[0]
+    assert p.doi == "10.1038/s41586-099-00001-1"
+    assert p.always_pass is True
+    assert "hospitals" in p.title
+
+
+def test_arxiv_skips_replacements_and_reads_abstract():
+    papers = one(name="A", type="arxiv", categories=["cs.CV"])
+    ids = [p.arxiv_id for p in papers]
+    assert ids == ["2612.00001", "2612.00003"]
+    assert papers[0].abstract.startswith("We train sparse autoencoders")
+    assert papers[0].always_pass is False
+    assert papers[0].authors == ["Alan Turing", "Grace Hopper"]
+
+
+def test_huggingface_upvote_floor():
+    papers = one(name="H", type="huggingface", min_upvotes=10)
+    assert [p.arxiv_id for p in papers] == ["2612.00004"]
+
+
+def test_biorxiv_category_filter():
+    papers = one(name="B", type="rxiv", server="biorxiv", categories=["cancer biology"])
+    assert len(papers) == 1 and papers[0].doi.startswith("10.64898/")
+
+
+def test_openalex_rebuilds_abstract():
+    p = one(name="O", type="openalex", query="graph")[0]
+    assert p.abstract == "We model cells as graphs."
+    assert p.doi == "10.1000/openalex.1"
+
+
+def test_crossref_journal_and_prefix():
+    assert one(name="C", type="crossref", issn="1234-5678")[0].abstract == "We sequence rare tumours."
+    assert one(name="P", type="crossref", prefix="10.31234")[0].doi == "10.1000/crossref.1"
+
+
+def test_pubmed():
+    p = one(name="M", type="pubmed", query="CRISPR")[0]
+    assert p.doi == "10.1000/pubmed.1" and p.venue == "Example Medicine" and p.authors == ["Jennifer Doudna"]
+
+
+def test_broken_feed_is_isolated():
+    feeds = [
+        Feed(name="bad", type="rss", url="https://broken.test/feed"),
+        Feed(name="ok", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"]),
+    ]
+    papers, errors = fetch_all(feeds, SINCE)
+    assert len(papers) == 1 and errors == ["bad: HTTPStatusError"]

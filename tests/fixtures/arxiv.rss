@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<rss xmlns:arxiv="http://arxiv.org/schemas/atom" xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0"><channel><title>arXiv</title><link>https://arxiv.org</link><description>x</description>
+<item><title>Sparse autoencoders reveal concepts in pathology embeddings</title><link>https://arxiv.org/abs/2612.00001</link>
+<description>arXiv:2612.00001v1 Announce Type: new
+Abstract: We train sparse autoencoders on histopathology foundation model embeddings and find interpretable concepts.</description>
+<category>cs.CV</category><arxiv:announce_type>new</arxiv:announce_type><dc:creator>Alan Turing, Grace Hopper</dc:creator></item>
+<item><title>A replaced paper</title><link>https://arxiv.org/abs/2612.00002</link><description>arXiv:2612.00002v2 Announce Type: replace
+Abstract: Old.</description><arxiv:announce_type>replace</arxiv:announce_type></item>
+<item><title>Video diffusion for robots</title><link>https://arxiv.org/abs/2612.00003</link><description>arXiv:2612.00003v1 Announce Type: new
+Abstract: Robots and video.</description><arxiv:announce_type>new</arxiv:announce_type></item>
+</channel></rss>

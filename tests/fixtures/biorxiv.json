@@ -1,0 +1,3 @@
+{"messages": [{"status": "ok", "total": "2", "count": 2}], "collection": [
+ {"title": "Single-cell atlas of tumour microenvironments", "authors": "Curie, M.; Franklin, R.", "doi": "10.64898/2026.12.01.000001", "date": "2026-12-01", "version": "1", "category": "cancer biology", "jatsxml": "", "abstract": "We map cells in tumours with spatial transcriptomics.", "server": "biorxiv"},
+ {"title": "An ecology paper", "authors": "Darwin, C.", "doi": "10.64898/2026.12.01.000002", "date": "2026-12-01", "version": "1", "category": "ecology", "jatsxml": "", "abstract": "Finches.", "server": "biorxiv"}]}
