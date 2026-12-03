@@ -1,0 +1,63 @@
+{% macro entry(p) %}
+### {{ p.num }}. {{ p.title }}
+{% if save_boxes %}
+- [ ] save — [{{ p.title }}]({{ p.link }}) · {{ p.venue }} · score {{ p.score }}
+{% endif %}
+
+{{ p.venue }}{% if p.date %} · {{ p.date[:10] }}{% endif %} · score {{ p.score }}/10 · {{ p.read_level }}{% if p.brief.read_advice %} · **{{ p.brief.read_advice }}**{% endif %} · [paper]({{ p.link }}){% if p.pdf_url %} · [PDF]({{ p.pdf_url }}){% endif %}
+
+{% if p.brief %}
+
+**{{ p.brief.one_line }}**
+
+{% for key, label in fields %}
+{% if p.brief[key] %}
+{% if key == "key_findings" %}
+**{{ label }}**
+{% for f in p.brief[key] %}
+- {{ f }}
+{% endfor %}
+
+{% else %}
+**{{ label }}.** {{ p.brief[key] }}
+
+{% endif %}
+{% endif %}
+{% endfor %}
+{% else %}
+> The AI brief failed. Abstract: {{ p.abstract[:1500] }}
+
+{% endif %}
+{% endmacro %}
+---
+date: {{ day }}
+papers: {{ count }}
+tags: [paperbrief]
+---
+# {{ title }} · {{ day }}
+
+{{ count }} papers. Scanned {{ stats.fetched }} new items; {{ stats.candidates }} matched your interests; {{ stats.selected }} were selected. AI briefs can be wrong: check the paper before you rely on a claim.
+
+{% if glance.themes %}
+## Today at a glance
+
+{% for t in glance.themes %}
+- {{ t }}
+{% endfor %}
+{% if glance.start_with %}
+
+**Start with**
+{% for p, why in glance.start_with %}
+- {{ p.num }}. {{ p.title }}: {{ why }}
+{% endfor %}
+{% endif %}
+
+{% endif %}
+{% for sec in sections %}
+## {{ sec.name }}
+
+{% for p in sec.papers %}{{ entry(p) }}{% endfor %}
+{% endfor %}
+{% if notes %}
+> Notes: {{ notes | join("; ") }}
+{% endif %}

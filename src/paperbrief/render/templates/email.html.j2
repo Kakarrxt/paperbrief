@@ -1,0 +1,114 @@
+{% set font = "font-family:Segoe UI,-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;" %}
+{% set ink = "color:#1f2937;" %}
+{% set muted = "color:#6b7280;" %}
+{% macro cap(label) %}<div style="{{ font }}font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#6b7280;margin:16px 0 4px 0;">{{ label }}</div>{% endmacro %}
+{% macro para(body) %}<div style="{{ font }}{{ ink }}font-size:16px;line-height:1.6;margin:0;">{{ body }}</div>{% endmacro %}
+{% macro card(p, colour) %}
+<tr><td style="padding:0 0 8px 0;">
+  <a name="p{{ p.num }}" id="p{{ p.num }}"></a>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+    <tr><td style="padding:22px 0 18px 0;border-top:1px solid #e5e7eb;">
+      <div style="{{ font }}font-size:13px;{{ muted }}line-height:1.5;margin:0 0 6px 0;">
+        <span style="color:{{ colour }};font-weight:700;">{{ p.num }}</span> &middot; {{ p.venue }}{% if p.date %} &middot; {{ p.date[:10] }}{% endif %} &middot; {{ p.read_level }}{% if p.brief.read_advice %} &middot; <b>{{ p.brief.read_advice }}</b>{% endif %}
+      </div>
+      <div style="{{ font }}font-size:20px;line-height:1.35;font-weight:700;margin:0 0 10px 0;"><a href="{{ p.link }}" style="color:#111827;text-decoration:none;">{{ p.title }}</a></div>
+      {% if p.brief %}
+      <div style="{{ font }}{{ ink }}font-size:17px;line-height:1.55;font-weight:600;margin:0 0 4px 0;">{{ p.brief.one_line }}</div>
+      {% for key, label in fields %}
+      {% if p.brief[key] %}
+      {% if key == "why_for_you" %}
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0 0;border-collapse:collapse;">
+        <tr><td bgcolor="#eef2ff" style="background:#eef2ff;border-left:4px solid {{ colour }};padding:12px 14px;">
+          <div style="{{ font }}font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#4338ca;margin:0 0 4px 0;">{{ label }}</div>
+          {{ para(p.brief[key]) }}
+        </td></tr>
+      </table>
+      {% elif key == "key_findings" %}
+      {{ cap(label) }}
+      <ul style="{{ font }}{{ ink }}font-size:16px;line-height:1.6;margin:0;padding:0 0 0 22px;">
+        {% for f in p.brief[key] %}<li style="margin:0 0 4px 0;">{{ f }}</li>{% endfor %}
+      </ul>
+      {% elif key == "limits" %}
+      {{ cap(label) }}<div style="{{ font }}font-size:16px;line-height:1.6;color:#92400e;margin:0;">{{ p.brief[key] }}</div>
+      {% elif key == "ideas_to_borrow" %}
+      {{ cap(label) }}<div style="{{ font }}font-size:16px;line-height:1.6;color:#065f46;margin:0;">{{ p.brief[key] }}</div>
+      {% else %}
+      {{ cap(label) }}{{ para(p.brief[key]) }}
+      {% endif %}
+      {% endif %}
+      {% endfor %}
+      {% else %}
+      <div style="{{ font }}font-size:14px;color:#991b1b;margin:8px 0 4px 0;">The AI brief failed for this paper. Abstract:</div>
+      {{ para(p.abstract[:1500]) }}
+      {% endif %}
+      <div style="{{ font }}font-size:15px;margin:16px 0 0 0;">
+        <a href="{{ p.link }}" style="color:{{ colour }};font-weight:700;text-decoration:none;">Open paper &rarr;</a>{% if p.pdf_url %}&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="{{ p.pdf_url }}" style="color:{{ colour }};font-weight:700;text-decoration:none;">PDF</a>{% endif %}
+      </div>
+    </td></tr>
+  </table>
+</td></tr>
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }} · {{ day }}</title>
+</head>
+<body style="margin:0;padding:0;background:#f3f4f6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f4f6" style="background:#f3f4f6;">
+<tr><td align="center" style="padding:20px 10px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="max-width:640px;background:#ffffff;border-collapse:collapse;">
+  <tr><td bgcolor="#111827" style="background:#111827;padding:22px 24px;">
+    <div style="{{ font }}font-size:24px;font-weight:700;color:#ffffff;margin:0;">{{ title }}</div>
+    <div style="{{ font }}font-size:14px;color:#d1d5db;margin:6px 0 0 0;">{{ day_long }} &middot; {{ count }} papers</div>
+  </td></tr>
+  <tr><td style="padding:8px 24px 0 24px;">
+    {% if glance.themes %}
+    <div style="{{ font }}font-size:18px;font-weight:700;color:#111827;margin:18px 0 8px 0;">Today at a glance</div>
+    <ul style="{{ font }}{{ ink }}font-size:16px;line-height:1.6;margin:0;padding:0 0 0 22px;">
+      {% for t in glance.themes %}<li style="margin:0 0 4px 0;">{{ t }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if glance.start_with %}
+    <div style="{{ font }}font-size:16px;font-weight:700;color:#111827;margin:14px 0 6px 0;">Start with</div>
+    {% for p, why in glance.start_with %}
+    <div style="{{ font }}{{ ink }}font-size:16px;line-height:1.6;margin:0 0 6px 0;"><b>{{ p.num }}. <a href="#p{{ p.num }}" style="color:#111827;">{{ p.title }}</a></b><br><span style="{{ muted }}">{{ why }}</span></div>
+    {% endfor %}
+    {% endif %}
+    <div style="{{ font }}font-size:18px;font-weight:700;color:#111827;margin:22px 0 8px 0;">Contents</div>
+    {% for sec in sections %}
+    <div style="{{ font }}font-size:13px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:{{ sec.colour }};margin:12px 0 4px 0;">{{ sec.name }}</div>
+    {% for p in sec.papers %}
+    <div style="{{ font }}{{ ink }}font-size:15px;line-height:1.5;margin:0 0 4px 0;">{{ p.num }}. <a href="#p{{ p.num }}" style="color:#1f2937;text-decoration:none;">{{ p.title }}</a></div>
+    {% endfor %}
+    {% endfor %}
+  </td></tr>
+  {% for sec in sections %}
+  <tr><td style="padding:30px 24px 0 24px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+      <tr><td style="border-left:6px solid {{ sec.colour }};padding:4px 0 4px 12px;">
+        <div style="{{ font }}font-size:22px;font-weight:700;color:#111827;margin:0;">{{ sec.name }}</div>
+        <div style="{{ font }}font-size:13px;{{ muted }}margin:2px 0 0 0;">{{ sec.papers | length }} paper{{ "s" if sec.papers | length != 1 }}</div>
+      </td></tr>
+    </table>
+  </td></tr>
+  <tr><td style="padding:6px 24px 0 24px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+      {% for p in sec.papers %}{{ card(p, sec.colour) }}{% endfor %}
+    </table>
+  </td></tr>
+  {% endfor %}
+  <tr><td style="padding:24px;border-top:1px solid #e5e7eb;">
+    <div style="{{ font }}font-size:13px;line-height:1.6;{{ muted }}">
+      Scanned {{ stats.fetched }} new items; {{ stats.candidates }} matched your interests; {{ stats.selected }} were selected.
+      Briefs are written by AI: check the paper before you rely on a claim.<br>
+      Made with PaperBrief. Thank you to arXiv for use of its open access interoperability.
+      {% if notes %}<br>Notes: {{ notes | join("; ") }}.{% endif %}
+    </div>
+  </td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>
