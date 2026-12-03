@@ -5,17 +5,19 @@ version: 1
 
 # Who the digest is for. The AI uses this to pick papers and to say why each one matters to you.
 profile:
-  description_file: profile-example.md     # plain-language description of your work (edit it freely)
+  description_file: profile-ml.md      # plain-language description of your work (edit it freely)
   reader_level: researcher           # student | researcher | clinician | general
   language: English                  # language of the briefs
 
 # What to look for before any AI runs (cheap keyword filter on high-volume sources).
 interests:
   keywords:
-    # topic_name: {weight: 2, terms: ["term one", "term two"]}
-    example_topic:
-      weight: 2
-      terms: []
+    efficiency:
+      weight: 2                     # higher = matters more
+      terms: ["quantization", "quantized", "KV cache", "pruning", "sparsity", "distillation", "low-rank", "speculative decoding", "mixed-precision"]
+    evaluation:
+      weight: 2                     # higher = matters more
+      terms: ["benchmark", "contamination", "evaluation", "interpretability", "polysemantic"]
   authors: []       # people whose new papers always get a look
   exclude: []                       # titles with these words lose points
   min_keyword_score: 2              # lower = more candidates reach the AI
@@ -34,7 +36,7 @@ sources:
 # How many papers to keep.
 selection:
   min_score: 8                      # AI score 0-10 a paper needs; 7 = more papers, 9 = only the best
-  max_papers: 0                     # 0 = no cap
+  max_papers: 20                    # at most this many briefs per digest; 0 = no cap
   top_picks: 5                      # papers shown first
 
 # Which AI does what. Pick a preset, then override any stage below.
@@ -102,4 +104,5 @@ network:
 
 storage:
   data_dir: paperbrief-data         # state, logs, traces and previews
-  trace_keep_days: 14
+  trace_keep_days: 14                # traces of AI calls (model, time, tokens); 0 = keep none
+  trace_content: false              # true: traces also keep prompts (your profile, paper text) and answers

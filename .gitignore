@@ -8,7 +8,7 @@ secrets/
 paperbrief.yaml
 !examples/*.yaml
 profile.md
-!examples/profile-example.md
+!examples/profile-*.md
 
 # Run data
 state/

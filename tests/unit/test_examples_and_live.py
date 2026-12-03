@@ -12,9 +12,11 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.parametrize("example", sorted((ROOT / "examples").glob("paperbrief.*.yaml")), ids=lambda p: p.name)
 def test_examples_load(example, tmp_path):
     shutil.copy(example, tmp_path / "paperbrief.yaml")
-    shutil.copy(ROOT / "examples" / "profile-example.md", tmp_path / "profile-example.md")
+    field = example.name.removeprefix("paperbrief.").removesuffix(".yaml")
+    shutil.copy(ROOT / "examples" / f"profile-{field}.md", tmp_path / f"profile-{field}.md")
     st = loader.load(str(tmp_path / "paperbrief.yaml"))
     assert st.feeds and st.profile_text and st.stages["brief"].provider != "none"
+    assert any(t.terms for t in st.config.interests.keywords.values())
 
 
 live = pytest.mark.skipif(not os.environ.get("PAPERBRIEF_LIVE"), reason="set PAPERBRIEF_LIVE=1 for live tests")
