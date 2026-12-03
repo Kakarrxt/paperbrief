@@ -14,7 +14,7 @@ PaperBrief reads the new papers in your field every morning, picks the ones wort
 
 <p align="center"><img src="docs/images/hero.png" alt="PaperBrief: 1,047 new papers today, 120 pass the keyword filter, 6 are worth your time, and the digest that briefs them" width="900"></p>
 
-The numbers and the digest are from a real run on 3 December 2026 (ML pack, Claude Code). To see a full digest without an account: `pip install paperbrief && paperbrief demo --open`.
+The numbers and the digest are from a real run on 3 December 2026 (ML pack, Claude Code). To see a full digest without an account: `pip install paperbrief && paperbrief demo --open`, or [open the sample digest in your browser](https://kakarrxt.github.io/paperbrief/sample-digest.html).
 
 ```
 journals + preprints → new papers → keyword filter → AI score 0-10 → AI brief per paper → optional AI editor
