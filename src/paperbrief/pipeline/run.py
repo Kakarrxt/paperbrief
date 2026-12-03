@@ -21,6 +21,10 @@ log = logging.getLogger("paperbrief")
 DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 
+class FetchFailed(RuntimeError):
+    """No feed answered: a network or config problem, reported without a traceback."""
+
+
 def setup_logging(st: Settings, verbose: bool = False) -> None:
     path = st.dir("logs") / f"{date.today().isoformat()}.log"
     root = logging.getLogger()
@@ -102,7 +106,7 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     try:
         raw, errors = sources.fetch_all(st.feeds, since, st.config.network.timeout)
         if st.feeds and len(errors) == len(st.feeds):
-            raise RuntimeError("every feed failed: " + "; ".join(errors))
+            raise FetchFailed("every feed failed: " + "; ".join(errors))
         new = [p for p in select.dedupe(raw) if not store.is_seen(p)]
         stage = "prefilter"
         candidates, overflow = select.split(new, st.config.interests)
@@ -167,6 +171,11 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
             store.set("last_success", today.isoformat())
         log.info("done: %d papers", len(selected))
         return 0
+    except FetchFailed as exc:
+        log.error("%s (check the network, or run `paperbrief doctor --feeds`)", exc)
+        if not dry_run:
+            deliver.notify_failure(st, "PaperBrief could not fetch any feed", str(exc))
+        return 1
     except AuthError as exc:
         log.error("%s", exc)
         if not dry_run:
