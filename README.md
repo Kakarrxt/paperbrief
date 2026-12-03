@@ -195,17 +195,17 @@ The email is built to read well on phones and in Outlook. It has an overview, a 
    - It uses legal open full text when available (arXiv, bioRxiv, open journal pages, Unpaywall), else the abstract.
    - The brief says which one it used.
 6. **Edit and overview** (optional): plain, consistent wording and a "Today at a glance".
-7. **Deliver.** The digest is saved to an outbox, then sent to each channel on its own. A channel that fails is sent again by the next run; the others never get it twice.
+7. **Deliver.** The digest is saved to an outbox, then sent to each channel on its own. A channel that fails is sent again by the next runs; a channel that worked is not sent again. Delivery is at least once: a crash right after a service accepted a message can repeat it.
 
 Every AI call is traced in `paperbrief-data/logs/trace/<run>/` (model, tokens, time; prompts only if you turn that on). The digest footer shows that run's AI usage. Architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Safety, privacy and costs
 
 - **Secrets** live in `.env` (git-ignored), your shell environment or the OS keyring. Never in `paperbrief.yaml`.
-- **What leaves your machine:** paper titles and abstracts (and open full text), plus your profile, go to the AI provider you chose. Nothing goes anywhere else. Use `free-local` to keep everything on your machine.
+- **What leaves your machine:** paper titles and abstracts (and open full text), plus your profile, go to the AI provider you chose, and the digest goes to the channels you turn on. Nothing goes anywhere else. Use `free-local` to keep the AI on your machine.
 - **Good citizen:**
   - only legal open-access full text;
-  - summaries and links are stored, never full text;
+  - digests hold summaries and links; when a brief fails, the digest shows the paper's abstract instead;
   - arXiv and NCBI rate limits are respected;
   - set `PAPERBRIEF_CONTACT_EMAIL` so APIs can reach you.
 - **Costs:** `paperbrief cost` estimates usage per run. `budget:` sets caps on calls, tokens and dollars; each call is reserved before it starts, so parallel calls cannot pass the call cap. A run that hits a cap stops cleanly, sends what it has, and holds unscored papers for the next run. Claude Code and Codex costs are shown as "API-equivalent": your subscription is not billed per call.

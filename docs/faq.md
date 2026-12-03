@@ -24,10 +24,10 @@ Add words to `interests.exclude`, say so in `profile.md` ("I do not need …"), 
 Yes, on GitHub Actions with an API provider; see [scheduling.md](scheduling.md).
 
 **Why did I get nothing today?**
-Either no paper passed the score floor, or today is not a scheduled day. The log says which.
+The log says why: today is not a scheduled day, the feeds had nothing new, no new paper matched your keywords, or none reached `selection.min_score`. If a channel failed, the next run sends the waiting digest.
 
 **Will it send the same paper twice?**
-No. Papers are remembered by DOI, arXiv ID and title, so a preprint and its journal version with the same title count once.
+Not in a new digest: papers are remembered by DOI, arXiv ID and title, so a preprint and its journal version with the same title count once. A digest is delivered at least once: in rare cases (a crash in the second after a mail server accepted it) the same digest can arrive twice.
 
 **Which model is best?**
 Use a cheap model for `rank` and your best affordable model for `brief`. The `edit` pass with a strong writer gives the most readable emails.

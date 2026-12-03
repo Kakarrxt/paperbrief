@@ -45,7 +45,7 @@ One SQLite file, `paperbrief-data/state/seen.sqlite`, per config:
 | `seen` | Keys (DOI, arXiv ID, title hash) of papers already handled | A paper is never offered twice |
 | `feed_state` | Each feed's last good fetch, failure streak and last error | A failed feed keeps its date; 3 failures in a row add a note to the digest |
 | `pending` | Keyword-matched papers that did not fit, or were not scored | Offered again for 14 days or 5 runs |
-| `outbox` | Each written digest and the channels still to send | Retried by each run for 3 days; a channel never gets it twice |
+| `outbox` | Each written digest, the channels still to send, where each was meant to go, parts of split messages already sent | Retried by each run (also on days off) for 10 days; a channel that changed destination is dropped; a dropped digest frees its papers |
 | `meta` | `last_success` (the day of the last fully delivered run) | Used once to seed feed checkpoints when an older state file is upgraded |
 
 The tables are created when the file opens, so a state file from an older version upgrades in place.

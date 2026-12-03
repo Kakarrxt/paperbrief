@@ -14,7 +14,7 @@ Start with `paperbrief doctor` (add `--feeds` to test every source); it also giv
 | `email login failed` | Normal password, or app passwords off | Create an app password (needs 2-Step Verification) |
 | Email in spam or junk | New sender | Mark it "not junk" once |
 | `feed X failed: HTTPStatusError` | The site blocks scripts or moved its feed | Run `paperbrief sources check`; use `journals:` (Crossref) instead |
-| `another run holds … run.lock` | A run is active, or one crashed | Wait. A lock whose process is gone is replaced at once; on Windows, after 6 hours |
+| `another run holds … run.lock` | Another run of this config is active | Wait for it. The lock is an OS file lock: it is released the moment that run ends, even after a crash |
 | `not delivered: email: …; the next run sends it again` | A channel failed | Fix the cause (password, webhook); the next run sends the waiting digest to that channel only |
 | A Claude Code or Codex setup needs an extra variable | The CLIs get a minimal environment | Name it in `PAPERBRIEF_PASS_ENV` |
 | `feed X has failed N runs in a row` | A feed is down or moved | `paperbrief doctor --feeds`; disable it with `sources.disable` |

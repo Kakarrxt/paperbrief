@@ -1,6 +1,8 @@
 # Copy to .github/workflows/paperbrief.yml in a PRIVATE repository that holds your paperbrief.yaml and profile.md.
 # Add secrets in Settings > Secrets and variables > Actions (only the ones your config uses).
 # The CLI providers (claude-cli, codex-cli) need an interactive login, so use a litellm provider here.
+# The workflow commits the run state (abstracts of held papers, digests waiting to be sent): keep the repository private.
+# To try a release candidate, use: pip install --pre "paperbrief[api,pdf]"
 name: PaperBrief
 
 on:

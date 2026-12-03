@@ -15,6 +15,12 @@ Include the version, what you found, how to reproduce it and the impact. You wil
 
 ## Scope notes
 
-- PaperBrief runs on the user's own machine or CI. It reads secrets from environment variables, a local `.env` file or the OS keyring, and never writes them to config, logs or traces.
-- AI traces (`paperbrief-data/logs/trace/`) contain prompts and paper text. Treat them as private.
-- Prompt injection: paper titles and abstracts are untrusted text sent to an AI. Claude Code runs with tools disabled (`--tools ""`). Codex runs in a read-only sandbox in an empty temporary folder and is told not to run commands; it has no hard tool switch. Both must answer in a fixed JSON schema, so injected text can at most change a score or a summary, which the digest shows with its source link.
+- PaperBrief runs on the user's own machine or CI. It reads secrets from environment variables, a local `.env` file or the OS keyring. It never writes them to config, and it masks every secret value it has read in logs, traces, failure notices and command output.
+- AI traces (`paperbrief-data/logs/trace/`) hold call metadata. With `storage.trace_content: true` they also hold prompts and paper text; treat them as private then.
+- The run state (`paperbrief-data*/state/seen.sqlite`) holds abstracts of held papers and digests waiting to be sent. The GitHub Actions template commits it, so keep that repository private.
+- URLs found in feed or paper text (landing pages, open PDFs) are fetched only when they resolve to public addresses, at every redirect. Feeds you configure yourself are not restricted.
+- Prompt injection: paper titles, abstracts and full text are untrusted text sent to an AI.
+  - Claude Code runs with tools turned off (`--tools ""`, `--strict-mcp-config`).
+  - Codex runs in its read-only sandbox in an empty temporary folder and is told not to run commands or read files, but it has no switch that turns tools off. A crafted paper could make it read files the user can read, and put what it read into a brief. For feeds you do not trust, prefer `claude-cli` or an API provider.
+  - Every engine must answer in a fixed JSON schema, and the digest shows each brief with its source link.
+- The Claude Code and Codex CLIs get a minimal environment. Claude Code also gets `AWS_*` and `GOOGLE_*` variables, because its Bedrock and Vertex logins use them; both get proxy and certificate variables, so they work behind a company proxy.

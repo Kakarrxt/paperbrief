@@ -69,7 +69,8 @@ brief:
     limits: true
     ideas_to_borrow: true           # methods from the paper you could try in your own work
 
-# Hard limits per run (0 = no limit). A run that hits a limit stops cleanly and sends what it has.
+# Limits per run (0 = no limit). Calls are a hard cap; tokens and dollars can go over by the calls already
+# running. A run that hits a limit stops cleanly, sends what it has and holds the rest for the next run.
 budget:
   max_calls: 0
   max_tokens: 0
@@ -81,7 +82,7 @@ schedule:
   times: ["07:00"]
   frequency: daily               # daily | weekly
   weekly_day: fri                   # used when frequency is weekly
-  catch_up: true                    # after a missed day, include everything since the last run
+  catch_up: true                    # each feed resumes from its last good fetch (RSS and arXiv feeds only list recent items)
   backend: auto                     # auto | launchd | systemd | cron | windows | github-actions
 
 # Where the digest goes. Turn on any number of channels.

@@ -22,6 +22,8 @@ With `catch_up: true` (the default), each feed is fetched from its own last succ
 | arXiv RSS | Only today's announcements: missed days are not in the feed. Add an OpenAlex or Crossref feed if every arXiv paper matters |
 | Hugging Face trending | Only today's list |
 
+On a day that is not scheduled, a run still sends any digest waiting in the outbox (for example after a failed email), so a weekly schedule does not wait a week.
+
 Papers that matched your keywords but did not fit in a run (over `interests.max_candidates`, or not scored because of a budget or an AI failure) are held and offered again for up to 14 days or 5 runs, even after the feed drops them.
 
 ## macOS (launchd)

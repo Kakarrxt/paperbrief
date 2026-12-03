@@ -26,7 +26,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Example configs have their own field profiles and keywords.
 - Claude Code costs are labelled "API-equivalent".
 
-### Fixed
+### Fixed (from the second external review)
+- The run lock is an OS file lock: released when a run ends, even after a crash, with no stale-lock race (and no 6-hour wait on Windows).
+- The first run after upgrading from 0.1.x gives every feed the old catch-up date, also a feed that fails on that run. Titles seen by 0.1.x are still recognised.
+- A queued digest is sent only to the destination it was written for (hashed recipients, webhook or bot), and only by the config that wrote it. Configs in one folder get their own state (`paperbrief-data-<name>`), started from a copy.
+- Held papers, rejected papers and feed checkpoints are saved before sending, so a crash while sending loses nothing. Split chat messages resume at the part that failed; when the mail server refuses some recipients, only those are retried.
+- Queued digests are kept 10 days and are sent on days off too, so weekly schedules get a retry. A dropped digest is an error and frees its papers. Local-only setups no longer queue anything.
+- A total outage counts toward each feed's failure streak. A web page served instead of a feed counts as a failure. Two feeds with one name are renamed.
+- Malformed AI answers from the editor, overview or scorer are skipped instead of stopping the run.
+- `schedule install` and `remove` clean up 0.x systemd units and Windows tasks for old times.
+- `Retry-After` dates and zero are honoured; PubMed reports its 9,999-id search limit; Unpaywall requests are spaced.
+- A preview reads held papers without changing them.
 - One failing chat channel no longer stops the other channels; a failed channel no longer makes the others send twice.
 - `add` takes the run lock and marks papers seen only through the outbox.
 - Parallel AI calls can no longer pass `budget.max_calls`; an auth or budget error stops the remaining briefs.
@@ -36,6 +46,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Files are read and written as UTF-8 on every OS. On Windows, the run lock no longer sends CTRL+C to check a process.
 
 ### Security
+- URLs from feed or paper text (landing pages, open PDFs, Unpaywall links) are fetched only if they, and every redirect, resolve to public addresses.
+- Every secret value PaperBrief has read (also keyring-only ones) is masked in logs, traces, failure notices and command output.
+- Feed and AI text in the Markdown digest is escaped.
+- `init` adds `.env` to an existing `.gitignore`.
+- The Docker base image is pinned by digest, and CI runs the image with a mounted `/config`.
 - The Claude Code and Codex CLIs get a minimal environment, not every secret in yours (`PAPERBRIEF_PASS_ENV` adds names).
 - Feed URLs must be http or https, and digest links from feed text are kept only if they are http or https.
 - Discord messages cannot ping anyone, and Slack text is escaped.
