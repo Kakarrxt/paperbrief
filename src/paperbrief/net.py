@@ -41,6 +41,14 @@ def _polite_slot(host: str):
     return lock, gap
 
 
+def _resolves(host: str) -> bool:
+    try:
+        socket.getaddrinfo(host, 443)
+        return True
+    except OSError:
+        return False
+
+
 def get(http: httpx.Client, url: str, tries: int = 4, backoff: float = 20.0, **kw) -> httpx.Response:
     host = urlparse(url).hostname or ""
     lock, gap = _polite_slot(host)
@@ -62,7 +70,8 @@ def get(http: httpx.Client, url: str, tries: int = 4, backoff: float = 20.0, **k
             if r.status_code < 500 and r.status_code != 429:
                 return r.raise_for_status()
         except httpx.TransportError:
-            if attempt == tries - 1:
+            # A host that does not resolve while the network is up is a dead feed, not a blip: fail now.
+            if attempt == tries - 1 or not _resolves(host):
                 raise
         if attempt < tries - 1:
             time.sleep(backoff * (attempt + 1))

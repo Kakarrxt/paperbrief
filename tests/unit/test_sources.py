@@ -1,6 +1,8 @@
 import time
 from datetime import date
 
+import pytest
+
 from paperbrief import net
 from paperbrief.config.schema import Feed
 from paperbrief.sources import fetch_all, fetch_one
@@ -90,3 +92,35 @@ def test_rss_drops_entries_before_since():
             date(2026, 12, 1),
         )
     assert late == []
+
+
+def test_dead_host_fails_without_retries(monkeypatch):
+    import httpx
+
+    calls = []
+
+    def refuse(request):
+        calls.append(request.url)
+        raise httpx.ConnectError("name not known", request=request)
+
+    monkeypatch.setattr(net, "_resolves", lambda host: False)
+    with httpx.Client(transport=httpx.MockTransport(refuse)) as http, pytest.raises(httpx.ConnectError):
+        net.get(http, "https://dead.invalid/feed")
+    assert len(calls) == 1
+
+
+def test_transient_error_is_retried(monkeypatch):
+    import httpx
+
+    calls = []
+
+    def flaky(request):
+        calls.append(request.url)
+        if len(calls) < 3:
+            raise httpx.ConnectError("reset", request=request)
+        return httpx.Response(200, text="ok")
+
+    monkeypatch.setattr(net, "_resolves", lambda host: True)
+    with httpx.Client(transport=httpx.MockTransport(flaky)) as http:
+        assert net.get(http, "https://live.test/feed").text == "ok"
+    assert len(calls) == 3
