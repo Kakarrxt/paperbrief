@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import plistlib
@@ -12,10 +13,32 @@ from pathlib import Path
 
 from paperbrief.config.loader import Settings
 
-LABEL = "com.paperbrief.run"
+LEGACY_LABEL = "com.paperbrief.run"  # 0.x: one schedule per machine
 DAY_NUM = {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6}
 DAY_SYSTEMD = {"mon": "Mon", "tue": "Tue", "wed": "Wed", "thu": "Thu", "fri": "Fri", "sat": "Sat", "sun": "Sun"}
 PROTECTED = ("Documents", "Desktop", "Downloads")
+
+
+def job_id(st: Settings) -> str:
+    """Short id from the config path, so each config gets its own schedule."""
+    return hashlib.sha1(str(st.path.resolve()).encode()).hexdigest()[:8]
+
+
+def label(st: Settings) -> str:
+    return f"com.paperbrief.run.{job_id(st)}"
+
+
+def unit(st: Settings) -> str:
+    return f"paperbrief-{job_id(st)}"
+
+
+def cron_mark(st: Settings) -> str:
+    return f"# paperbrief:{job_id(st)}"
+
+
+def _ours(line: str, st: Settings) -> bool:
+    # 0.x lines end with "# paperbrief" and hold the config path; newer lines carry the job id.
+    return cron_mark(st) in line or (line.rstrip().endswith("# paperbrief") and str(st.path) in line)
 
 
 def run_days(st: Settings) -> list[str]:
@@ -54,7 +77,7 @@ def launchd_plist(st: Settings) -> bytes:
     logs = st.dir("logs")
     return plistlib.dumps(
         {
-            "Label": LABEL,
+            "Label": label(st),
             "ProgramArguments": command(st),
             "StartCalendarInterval": intervals,
             "WorkingDirectory": str(st.path.parent),
@@ -84,7 +107,7 @@ def cron_lines(st: Settings) -> list[str]:
     out = []
     for t in st.config.schedule.times:
         h, m = t.split(":")
-        out.append(f'{int(m)} {int(h)} * * {days} cd "{st.path.parent}" && {cmd} >> "{log}" 2>&1  # paperbrief')
+        out.append(f'{int(m)} {int(h)} * * {days} cd "{st.path.parent}" && {cmd} >> "{log}" 2>&1  {cron_mark(st)}')
     return out
 
 
@@ -103,7 +126,7 @@ def windows_commands(st: Settings) -> list[list[str]]:
             "/ST",
             t,
             "/TN",
-            f"PaperBrief {t.replace(':', '')}",
+            f"PaperBrief {job_id(st)} {t.replace(':', '')}",
             "/TR",
             tr,
         ]
@@ -126,12 +149,29 @@ def warnings(st: Settings) -> list[str]:
     return out
 
 
+def _launchd_path(name: str) -> Path:
+    return Path.home() / "Library/LaunchAgents" / f"{name}.plist"
+
+
+def _legacy_plist_is_ours(st: Settings) -> bool:
+    old = _launchd_path(LEGACY_LABEL)
+    try:
+        return str(st.path) in plistlib.loads(old.read_bytes()).get("ProgramArguments", [])
+    except Exception:
+        return False
+
+
 def install(st: Settings) -> str:
     b = backend(st)
     if b == "launchd":
-        dest = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
+        dest = _launchd_path(label(st))
         dest.parent.mkdir(parents=True, exist_ok=True)
         uid = str(os.getuid())
+        if _legacy_plist_is_ours(st):
+            subprocess.run(
+                ["launchctl", "bootout", f"gui/{uid}", str(_launchd_path(LEGACY_LABEL))], capture_output=True
+            )
+            _launchd_path(LEGACY_LABEL).unlink(missing_ok=True)
         subprocess.run(["launchctl", "bootout", f"gui/{uid}", str(dest)], capture_output=True)
         dest.write_bytes(launchd_plist(st))
         subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(dest)], check=True)
@@ -140,19 +180,22 @@ def install(st: Settings) -> str:
         unit_dir = Path.home() / ".config/systemd/user"
         unit_dir.mkdir(parents=True, exist_ok=True)
         service, timer = systemd_units(st)
-        (unit_dir / "paperbrief.service").write_text(service)
-        (unit_dir / "paperbrief.timer").write_text(timer)
+        (unit_dir / f"{unit(st)}.service").write_text(service)
+        (unit_dir / f"{unit(st)}.timer").write_text(timer)
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
-        subprocess.run(["systemctl", "--user", "enable", "--now", "paperbrief.timer"], check=True)
-        return "systemd user timer installed: paperbrief.timer (run `loginctl enable-linger $USER` to run while logged out)"
+        subprocess.run(["systemctl", "--user", "enable", "--now", f"{unit(st)}.timer"], check=True)
+        return (
+            f"systemd user timer installed: {unit(st)}.timer "
+            "(run `loginctl enable-linger $USER` to run while logged out)"
+        )
     if b == "cron":
-        kept = [line for line in _read_crontab().splitlines() if "# paperbrief" not in line]
+        kept = [line for line in _read_crontab().splitlines() if not _ours(line, st)]
         subprocess.run(["crontab", "-"], input="\n".join(kept + cron_lines(st)) + "\n", text=True, check=True)
         return "cron entries installed (crontab -l to see them)"
     if b == "windows":
         for cmd in windows_commands(st):
             subprocess.run(cmd, check=True)
-        return "Windows scheduled task(s) created (Task Scheduler > PaperBrief)"
+        return f"Windows scheduled task(s) created (Task Scheduler > PaperBrief {job_id(st)})"
     return "GitHub Actions: copy templates/github-actions/paperbrief.yml into .github/workflows/ of your repo (see docs/scheduling.md)."
 
 
@@ -167,24 +210,26 @@ def _read_crontab() -> str:
 def remove(st: Settings) -> str:
     b = backend(st)
     if b == "launchd":
-        dest = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
-        subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}", str(dest)], capture_output=True)
-        dest.unlink(missing_ok=True)
+        names = [label(st)] + ([LEGACY_LABEL] if _legacy_plist_is_ours(st) else [])
+        for name in names:
+            subprocess.run(
+                ["launchctl", "bootout", f"gui/{os.getuid()}", str(_launchd_path(name))], capture_output=True
+            )
+            _launchd_path(name).unlink(missing_ok=True)
         return "launchd job removed"
     if b == "systemd":
-        subprocess.run(["systemctl", "--user", "disable", "--now", "paperbrief.timer"], capture_output=True)
-        for name in ("paperbrief.service", "paperbrief.timer"):
+        subprocess.run(["systemctl", "--user", "disable", "--now", f"{unit(st)}.timer"], capture_output=True)
+        for name in (f"{unit(st)}.service", f"{unit(st)}.timer"):
             (Path.home() / ".config/systemd/user" / name).unlink(missing_ok=True)
         return "systemd timer removed"
     if b == "cron":
-        kept = [line for line in _read_crontab().splitlines() if "# paperbrief" not in line]
+        kept = [line for line in _read_crontab().splitlines() if not _ours(line, st)]
         subprocess.run(["crontab", "-"], input="\n".join(kept) + "\n", text=True, check=True)
         return "cron entries removed"
     if b == "windows":
         for t in st.config.schedule.times:
-            subprocess.run(
-                ["schtasks", "/Delete", "/F", "/TN", f"PaperBrief {t.replace(':', '')}"], capture_output=True
-            )
+            for name in (f"PaperBrief {job_id(st)} {t.replace(':', '')}", f"PaperBrief {t.replace(':', '')}"):
+                subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)
         return "Windows task(s) removed"
     return "Remove the workflow file from your repo."
 
@@ -195,17 +240,17 @@ def status(st: Settings) -> str:
     times = ", ".join(st.config.schedule.times)
     head = f"backend: {b}\nruns on: {days} at {times} (this machine's local time)"
     if b == "launchd":
-        r = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{LABEL}"], capture_output=True, text=True)
+        r = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{label(st)}"], capture_output=True, text=True)
         return head + (
             "\ninstalled: yes" if r.returncode == 0 else "\ninstalled: no (run `paperbrief schedule install`)"
         )
     if b == "systemd":
         r = subprocess.run(
-            ["systemctl", "--user", "list-timers", "paperbrief.timer", "--no-pager"], capture_output=True, text=True
+            ["systemctl", "--user", "list-timers", f"{unit(st)}.timer", "--no-pager"], capture_output=True, text=True
         )
         return head + "\n" + (r.stdout.strip() or "installed: no")
     if b == "cron":
         r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-        lines = [line for line in r.stdout.splitlines() if "# paperbrief" in line]
+        lines = [line for line in r.stdout.splitlines() if _ours(line, st)]
         return head + "\n" + ("\n".join(lines) if lines else "installed: no")
     return head
