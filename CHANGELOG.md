@@ -26,6 +26,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Example configs have their own field profiles and keywords.
 - Claude Code costs are labelled "API-equivalent".
 
+### Fixed (from the fourth external review)
+- Holding a selected paper until its digest is queued no longer uses up one of its five tries.
+- Queued digests belong to the config file name; configs sharing a folder never send or expire each other's. `data_dir: paperbrief-data`, as 0.x wrote it, counts as the default.
+- An expired digest is removed only after its file is saved. A destination learned at retry time is bound at once, so the rest of a split message goes to the same place. Each send uses the destination resolved for that attempt.
+- `add` reports an error when no paper could be scored. Non-finite scores and first briefs with wrong field types are rejected.
+- Markdown values cannot start a heading or a list. Old systemd lines that are comments or other keys are ignored; old Windows tasks are found through their XML, in any language.
+- The Actions template works with older installs, stages only PaperBrief's files, and keeps undelivered digests.
+
 ### Fixed (from the third external review)
 - Selected papers are held before the feed checkpoint moves, so a crash before the outbox entry cannot lose them.
 - State folders: the first config file to run owns `paperbrief-data` (recorded by file name, so moving the folder keeps it); other configs get `paperbrief-data-<file name>`. Nothing is copied between profiles.

@@ -48,10 +48,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          data=$(paperbrief config --config paperbrief.yaml --data-dir)
-          notes=$(paperbrief config --config paperbrief.yaml --markdown-dir)
+          data=$(paperbrief config --config paperbrief.yaml --data-dir 2>/dev/null || echo paperbrief-data)
+          notes=$(paperbrief config --config paperbrief.yaml --markdown-dir 2>/dev/null || echo digests)
           if [ -f "$data/state/seen.sqlite" ]; then git add -f "$data/state/seen.sqlite"; fi
-          if [ -n "$notes" ] && [ -d "$notes" ]; then git add "$notes"; fi
+          # Only files PaperBrief wrote: digests, and digests it could not deliver (kept nowhere else).
+          for f in "$notes"/*PaperBrief*.md "$data"/out/*undelivered.html; do
+            if [ -f "$f" ]; then git add -f "$f"; fi
+          done
           git diff --cached --quiet || git commit -m "paperbrief: $(date -u +%F)"
           git pull --rebase --autostash || true
           git push

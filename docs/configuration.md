@@ -141,7 +141,7 @@ A channel that fails is retried by the next runs (for 3 days) from the outbox, a
 | `network.contact_email_env` | `PAPERBRIEF_CONTACT_EMAIL` | The variable that holds your contact email for polite API use |
 | `network.wait_minutes` | `180` | How long to wait for the network after wake-up |
 | `network.timeout` | `60` | HTTP timeout in seconds |
-| `storage.data_dir` | `paperbrief-data` | Run state, logs, traces and HTML copies (relative to the config). The first config file to run in a folder owns `paperbrief-data`; any other config there gets its own `paperbrief-data-<file name>`, so two profiles never share state. Set it explicitly only to give one config one folder; two configs must not share it |
+| `storage.data_dir` | `paperbrief-data` | Run state, logs, traces and HTML copies (relative to the config). The first config file to run in a folder owns `paperbrief-data`; any other config there gets its own `paperbrief-data-<file name>`, so two profiles never share state. `data_dir: paperbrief-data`, which 0.x wrote into every config, counts as the default. If two configs do share a folder, each only sends and expires its own queued digests |
 | `storage.trace_keep_days` | `14` | Days to keep AI call traces; `0` keeps none |
 | `storage.trace_content` | `false` | `true` adds the full prompts (your profile, paper text) and answers to each trace |
 

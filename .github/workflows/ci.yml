@@ -85,4 +85,4 @@ jobs:
           docker run --rm -v "$PWD/cfg:/config" paperbrief:ci run --force --config /config/paperbrief.yaml
           docker run --rm -v "$PWD/cfg:/config" paperbrief:ci run --force --config /config/paperbrief.yaml | tee second.log
           test -s cfg/paperbrief-data/state/seen.sqlite
-          grep -q "already seen\|nothing sent\|done:" second.log
+          grep -q "already seen\|nothing sent" second.log  # a fresh start would brief and send everything again
