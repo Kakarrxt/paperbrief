@@ -1,0 +1,279 @@
+{
+ "day": "2026-12-03",
+ "made_with": "Claude Code (claude-haiku-5-5 scores, claude-sonnet-5-5 briefs)",
+ "stats": {
+  "fetched": 1047,
+  "candidates": 120,
+  "selected": 6
+ },
+ "notes": [],
+ "top_picks": 3,
+ "glance": {
+  "themes": [
+   "Sensitivity-aware quantization is the main thread: errors are measured in function or attention space, not weight space.",
+   "KV-cache quantization papers trace low-bit failures to structure: persistent key-channel offsets and poor token grouping for shared scales.",
+   "Methods degrade at the 2-bit extreme: the Jacobian sensitivity ranking breaks at INT2, and token grouping beats bias correction for 2-bit keys.",
+   "Multimodal efficiency work focuses on reducing visual tokens or activations, with gains reported as retention relative to dense models.",
+   "Systems tradeoffs are explicit: layer-streamed QLoRA keeps accuracy and cuts VRAM but costs 1.05–4.99x training time."
+  ],
+  "start_with": [
+   [
+    2,
+    "It explains 4-bit KV failures through key-channel offsets, with a bias-subtraction fix and an honest comparison against token grouping at 2-bit keys."
+   ],
+   [
+    0,
+    "It gives a function-space sensitivity measure for mixed-precision quantization, with rank correlations at INT4 and INT8 and a reported failure at INT2."
+   ],
+   [
+    1,
+    "It treats which tokens share a scale as an optimization problem for INT2 KV quantization, though the gains are modest outside Qwen3-VL-2B."
+   ]
+  ]
+ },
+ "papers": [
+  {
+   "title": "Where Compression Hurts: Function-Space Sensitivity for Mixed-Precision Neural Network Quantization",
+   "url": "https://arxiv.org/abs/2612.03270",
+   "source": "arXiv ML and vision",
+   "venue": "arXiv cs.LG",
+   "abstract": "Selecting layer-wise precision in mixed-precision post-training quantization requires a surrogate for the damage induced by each candidate compression action. We study this problem in the function space of the pretrained network by propagating the \\emph{actual} quantization direction $\\Delta W_{l,a}$ through the logit Jacobian and measuring the first-order response $J_l\\Delta W_{l,a}$ under Euclidean output geometry. This compression-direction sensitivity is label-independent once calibration inputs are fixed, and the retained tangent vectors support both additive scoring and explicit first-order interference analysis. Across three CNNs and a DeiT-Tiny transformer, the scores strongly rank realized compression damage, while the value of tangent interference is architecture-dependent. Exact isolated output-difference vectors show that preserving response direction is useful independently of JVPs, and controlled INT4/INT3/INT2 experiments expose a clear validity boundary: first-order fidelity is high at INT4, remains strong for viable INT3 substitutions, and deteriorates toward INT2. Exact-budget full-validation allocations further show that higher global rank correlation does not imply uniformly better constrained decisions. These results position first-order function-space sensitivity as a reusable diagnostic and allocation signal with an empirically characterized local regime, rather than as a universally dominant or computationally cheaper proxy.",
+   "authors": [
+    "Ravi Dhiman"
+   ],
+   "date": "2026-12-03",
+   "doi": "",
+   "arxiv_id": "2612.03270",
+   "pdf_url": "https://arxiv.org/pdf/2612.03270",
+   "score": 8,
+   "group": "your-field",
+   "reason": "Mixed-precision PTQ layer selection with first-order sensitivity and an explicit INT4/INT3/INT2 validity boundary is close to the reader's quantization work.",
+   "read_level": "full text",
+   "brief": {
+    "one_line": "Propagating the actual quantization error through the logit Jacobian ranks mixed-precision damage well at INT4 and INT3 (Spearman 0.95–0.99 at INT4/INT8) but breaks down at INT2.",
+    "plain_summary": "Choosing a bit width for each layer needs a cheap way to predict how much each choice hurts. The author measures how far the network's logits move when one layer gets its real quantization error. This uses forward-mode Jacobian-vector products (JVPs, a way to get directional derivatives without building the full Jacobian). Layer scores are added up to predict damage for a whole bit assignment. Tests cover ResNet-18, MobileNetV3-Small, MobileNetV2 and DeiT-Tiny on Imagenette, with weight-only PTQ at INT8/INT4. The score ranks damage strongly (Spearman 0.991 for KL on ResNet-18, 0.946 on DeiT-Tiny). Accuracy of the first-order approximation falls from INT4 to INT3 to INT2. The paper says plainly that the method is not cheaper than directly measuring each layer's damage.",
+    "why_for_you": "It gives a measured boundary for when first-order sensitivity scores can be trusted as bits drop: INT4, then INT3, then INT2. That helps if you pick per-layer bit widths. It also shows that high global rank correlation does not guarantee better decisions under a fixed bit budget. The setting is small (Imagenette, weight-only, CNNs and one small ViT), so the link to LLM or KV-cache work is weak.",
+    "why_in_general": "Mixed-precision search has too many configurations to test, so the choice of damage predictor matters. Knowing where a predictor stops working is useful for anyone using one.",
+    "key_findings": [
+     "ResNet-18: additive functional score reaches Spearman 0.991 (KL) and 0.988 (logit MSE) over 125 random configurations. It beats the directional block-Hessian by 0.050 on KL (95% CI [0.031, 0.080]). The Top-1 gap of 0.027 is not significant.",
+     "Isolated layer fidelity versus exact damage falls from 0.990 (INT4) to 0.887 (INT3) to 0.687 (INT2). Median cosine alignment falls from 0.927 to 0.739 to 0.333.",
+     "On INT3 network substitutions, ranking stays strong (rho 0.829 KL, 0.936 logit MSE). 93.3% of mild and 73.3% of moderate INT3 configs keep at least half of FP32 Top-1. At INT2, 13.3%, 60% and 80% of mild, moderate and strong configs reach zero Top-1.",
+     "Tangent interference (first-order cross-layer terms) helps MobileNetV3-Small (KL 0.705 to 0.776). It is neutral on ResNet-18 and MobileNetV2. It hurts DeiT-Tiny (0.946 to 0.921).",
+     "Exact isolated output-difference vectors beat tangent composition, e.g. MobileNetV3 KL +0.071 (CI [0.007, 0.144]). So preserving the output direction matters even without JVPs. Direct isolated profiling is also faster than JVPs.",
+     "Under exact-budget allocation, the best global ranker does not always give the best decision. On MobileNetV3 at B=10, functional interaction wins on KL and direct-KL/CE-GGN wins on logit MSE. On ResNet-18 at B=11, functional allocation cuts KL by 22.3% versus Hessian while using fewer bits."
+    ],
+    "novelty": "The ingredients are not new, and the paper says so: Chen et al. 2021 and BLOB-Q already use Jacobian-based output geometry. The new part is a controlled comparison of Euclidean logit geometry against loss-weighted geometry on the same quantization direction. It also adds an INT4/INT3/INT2 validity study and tests with and without cross-layer tangent terms.",
+    "how_they_did_it": "For each layer and bit width, they compute the JVP of the logits along the real quantization error ΔW, using 32 to 64 calibration images. The squared norm of that response is the score. Scores are summed for a configuration, or tangent vectors are summed first to include interference. They test on 125 random mixed FP32/INT8/INT4 configurations per model against KL, logit MSE, CE change and Top-1 change on 512 held-out images, with paired bootstrap CIs. Allocations come from an exact integer program under a bit budget and are re-evaluated on all 3,925 validation images.",
+    "limits": "Only Imagenette with weight-only PTQ, full-precision activations, four small models, and no latency or energy numbers. The INT3/INT2 stress test uses one model (ResNet-18) and 45 subsets. Bootstrap CIs cover the sampled configurations only, not seeds or models. There is no comparison with modern PTQ methods such as GPTQ or AdaRound, and the gains over baselines are often small or target-dependent. Several comparisons are not significant.",
+    "ideas_to_borrow": "Before trusting a sensitivity proxy at 3 bits or below, run the same check: compare cosine and rank agreement between the first-order prediction and the exact isolated damage at INT4, INT3 and INT2. Also test rank correlation and exact-budget decision quality separately, since the paper shows they can disagree.",
+    "read_advice": "skim"
+   }
+  },
+  {
+   "title": "Who Should Share a Scale? Correction-Aware Token Regrouping for Multimodal KV Cache Quantization",
+   "url": "https://arxiv.org/abs/2612.04275",
+   "source": "arXiv ML and vision",
+   "venue": "arXiv cs.CV",
+   "abstract": "Deploying vision-language models (VLMs) on memory-constrained GPUs motivates extremely low-bit KV cache quantization. In block-wise quantization of cached keys, the tokens in a block share a scale, so a single token can enlarge the quantization step size of the entire block, and the same key is reconstructed more or less accurately depending on which tokens share its block. This raises a central question: who should share a scale? Grouping by sequence position or key similarity does not account for the attention bias correction applied after quantization. Since regrouping changes the shared scales, it affects both key reconstruction and this correction, so lower key reconstruction error does not necessarily imply lower attention-output error after correction. We therefore propose Correction-Aware Token Regrouping (CATR), which optimizes scale sharing through token exchanges between blocks, guided by their estimated effect on the attention-layer output error after Jensen correction. CATR requires no training or calibration data and leaves the quantization bitwidth and KV cache storage unchanged. On five multimodal benchmarks with Qwen3-VL-2B, Qwen3-VL-4B, and InternVL3.5-4B, CATR attains the lowest effective KV bitwidth among the compared methods, using 14.0-24.9% fewer bits with comparable or higher average accuracy. Under a matched 2-bit configuration, it achieves the highest average accuracy on all three models.",
+   "authors": [
+    "Yangchengyu Zhou",
+    "Yuhang Zhou",
+    "Lisha Ji",
+    "Zhiping Wu",
+    "Wenbin Li"
+   ],
+   "date": "2026-12-03",
+   "doi": "",
+   "arxiv_id": "2612.04275",
+   "pdf_url": "https://arxiv.org/pdf/2612.04275",
+   "score": 8,
+   "group": "your-field",
+   "reason": "Low-bit KV cache quantization that regroups tokens to share scales and accounts for attention correction; directly on target.",
+   "read_level": "full text",
+   "brief": {
+    "one_line": "CATR swaps a few keys between 64-token blocks to cut post-correction attention error, giving a +1.96 point average gain at matched INT2 on Qwen3-VL-2B, with small gains elsewhere.",
+    "plain_summary": "In block-wise 2-bit key quantization, tokens in a block share one scale per channel. One outlier token can coarsen the whole block. The paper asks which tokens should share a block. Existing methods group by position. The authors move 4 of 64 tokens per block, so as to minimize the error in the attention-layer output after a Jensen bias correction. The correction is a known fix for attention inflation caused by quantized keys. The search uses prefill queries and needs no training or calibration data. On three VLMs and five benchmarks, CATR scores equal or higher than baselines at matched INT2. In each baseline's own configuration it reports a lower effective bitwidth. Gains are clear on Qwen3-VL-2B and small on the other two models.",
+    "why_for_you": "This is low-bit KV quantization with honest accounting of effective bits, including metadata and BF16 buffers. It also has a useful ablation showing that key-MSE-based grouping does not reduce corrected output error. The idea of choosing which tokens share a scale, rather than improving the quantizer, is orthogonal to rotation and clipping work. The evidence is limited to VLMs at 2 bits, with small effects on the larger models.",
+    "why_in_general": "Scale sharing is a basic design choice in low-bit KV caches, yet it is usually set by token position. Optimizing it against the actual attention output is a cheap way to recover accuracy at a fixed storage budget.",
+    "key_findings": [
+     "Matched INT2, Qwen3-VL-2B: CATR averages 77.75 vs 75.79 for the best baseline (KIVI) and 79.18 for BF16. It wins 3 of 5 benchmarks, and KIVI wins DocVQA and OCRBench.",
+     "Matched INT2 on Qwen3-VL-4B: 83.53 vs 83.04 (KIVI and OScaR). On InternVL3.5-4B: 83.05 vs 82.98 (OScaR). The InternVL gap is 0.07 points, well inside likely noise.",
+     "Method-specific configurations: CATR uses 3.31 effective bits vs 3.85-4.41 for the baselines on Qwen3-VL. On the 4B model it matches OScaR's accuracy (83.68 vs 83.70). On InternVL3.5-4B it is 2.66 bits with 82.08 average, below KIVI, DKVQ and OScaR (82.23-82.62).",
+     "Ablation on Qwen3-VL-2B: the corrected output NMSE for K-MSE grouping (0.2738) is no better than arrival order (0.2736). CATR reaches 0.2730. The NMSE differences are tiny, though the MMStar score gain is 0.8 points (55.08 vs 54.30).",
+     "Dropping correction-aware scoring costs 0.8 average points on AI2D and MMStar (63.63 to 62.83). Dropping shared-member terms costs 0.7. Mixed (non-modality-separated) CATR is worse than separated arrival order.",
+     "Batch-1 decoding on an RTX A6000 gives 60.3 tok/s on Qwen3-VL-2B at L=128, vs 40.0 for DKVQ (1.51x) and 55.9 for BF16."
+    ],
+    "novelty": "Earlier KV quantizers change the quantizer, its granularity or the precision per token, but leave block membership set by position. This paper makes block membership the optimization variable. It scores swaps by a first-order estimate of the output error after Jensen correction, and it includes the effect on the other members of the destination block.",
+    "how_they_did_it": "Keys are rotated with a Hadamard transform and quantized to 2 bits in 64-token blocks, with visual and text tokens in separate pools. After BF16 prefill, the last 16 queries (8 for fitting) score swaps. In each 4-block window, the 4 highest-risk keys per block become candidates. A first-order cost estimates how each placement changes the corrected logits of the candidate and the destination block's other tokens. An exact min-cost assignment then fills the slots. Decoding tokens are quantized in arrival order. Tests used Qwen3-VL-2B/4B and InternVL3.5-4B on AI2D, DocVQA, MMStar, OCRBench and ScienceQA, with 1,000 to 5,349 questions each.",
+    "limits": "There are no seeds or confidence intervals. Many gaps are under 0.5 points, and the NMSE ablation differences are tiny. The ablations cover only Qwen3-VL-2B and two benchmarks. The effective-bitwidth win comes mostly from the method-specific configurations, which differ across baselines and are partly estimates (the DKVQ and AKVQ-VL InternVL entries). So the lower bits are not clearly due to regrouping. Only 2-bit is tested, and the paper says higher bits are untested. Regrouping adds prefill cost, and the throughput timings exclude it, so that cost is not reported. Models are small, and the tasks are short-generation VQA rather than long context.",
+    "ideas_to_borrow": "Test token-to-block assignment as a free knob on your own KV quantizer. Use a cheap first-order cost based on the output-gradient (the sensitivity of the output to each logit), and solve it with a small min-cost assignment. Also check whether your key-MSE objective tracks the real post-correction attention-output error.",
+    "read_advice": "read"
+   }
+  },
+  {
+   "title": "Local Affine Quantization for KV Caches: From Shared Ranges to Prediction Error",
+   "url": "https://arxiv.org/abs/2612.03029",
+   "source": "arXiv ML and vision",
+   "venue": "arXiv cs.LG",
+   "abstract": "Local four-bit KV-cache quantization preserves language-model quality on some models and fails severely on others. Across eight models, we find small value penalties but widely varying key sensitivity. We investigate a source of this variation: persistent channel offsets that consume a shared key range. A fixed offset cancels in exact softmax attention, yet rounding can turn it into position-varying error that changes relative logits. Native-key measurements show that rare rounding-code changes account for substantial temporal-error energy. In two biased architectures, the rotated key-projection bias accounts for nearly all measured first-layer key energy. Subtracting it before quantization and restoring it afterward repairs severe four-bit degradation; StableLM also benefits from tracking its positional trajectory rather than removing only its fixed mean. To locate the prediction effects, we fit complete baseline and centred grids before substituting reconstructed outputs on shifted coordinates or their block neighbours. Shifted-coordinate outputs suffice for almost all four-bit recovery in Qwen2.5. At two bits, neighbouring outputs become consequential, with the attribution depending on the selected coordinates. Local reconstruction error and attention divergence can improve while prediction loss worsens. Whole-model comparisons establish a practical limit: centring repairs a retained channel-grouped layout, while token grouping gives lower loss at two-bit keys across the tested panel. The study connects shared ranges to prediction error and separates fixed-offset removal from reconstruction of a positional component.",
+   "authors": [
+    "Shrey Shah",
+    "Rohith Kukkala"
+   ],
+   "date": "2026-12-03",
+   "doi": "",
+   "arxiv_id": "2612.03029",
+   "pdf_url": "https://arxiv.org/pdf/2612.03029",
+   "score": 8,
+   "group": "your-field",
+   "reason": "Analyzes why 4-bit and 2-bit KV quantization fails and fixes it by removing channel offsets, with careful ablations.",
+   "read_level": "full text",
+   "brief": {
+    "one_line": "Persistent key-channel offsets explain severe 4-bit KV failures in Qwen2.5; subtracting the key-projection bias before quantizing repairs them, but token grouping wins at 2-bit keys.",
+    "plain_summary": "Four-bit KV-cache quantization works on some models and fails badly on others. Across eight models, value penalties stay small (at most 0.19 PPL), but key penalties vary by orders of magnitude. The authors trace the failure in Qwen2.5 and StableLM to large, near-constant channel offsets that eat up the shared quantization range. These offsets cancel in exact attention, but rounding turns them into error that varies with position. Subtracting the known key-projection bias before quantizing, and adding it back afterward, repairs the damage. Controlled substitutions then show which reconstructed outputs matter for loss. At two bits, token grouping beats the centred channel layout.",
+    "why_for_you": "This is a mechanism-level account of why low-bit key quantization fails, with ablations and honest controls. That is the kind of analysis you want. The repair is cheap and needs no activation calibration on models with a key bias. It also shows that key MSE and attention KL can improve while loss gets worse, which matters for how you pick proxy metrics.",
+    "why_in_general": "KV-cache memory limits long-context inference, and low-bit quantization fails unpredictably across model families. Knowing why it fails, and when a simple fix suffices, helps deployment.",
+    "key_findings": [
+     "Eight-model survey: 4-bit value penalties are at most 0.19 PPL, but key penalties vary widely. Qwen2.5-1.5B at g=16 gives PPL 78.9 (symmetric) and 965 (min-offset), against 9.42 for FP16.",
+     "In Qwen2.5-1.5B and StableLM, the analytic rotated key bias leaves only 0.0254% and 0.503% of first-layer key energy. The 44 selected Qwen coordinates hold 99.96% of the bias energy.",
+     "Bias subtract-and-restore brings first-layer NLL within 0.0004 nats of FP16. Whole-model Qwen2.5-1.5B WikiText NLL falls from 9.1162 to 2.2135 (FP16 is 2.1986).",
+     "Tracking the positional bias trajectory, not just its mean, helps StableLM by 0.100–0.176 nats on PG19. Its gain over the fixed shift grows from 0.137 to 0.261 at 4096 tokens. In Qwen the fixed mean gets most of the recovery.",
+     "At 2-bit keys, token grouping beats fully centred channel grouping in all three models. On WikiText, StableLM gets 2.2356 against 3.5697. At 4-bit on Qwen3, centred channels win by 0.0262 nats.",
+     "Local metrics can mislead. In Qwen3 at 3 bits, projected MSE and KL drop but NLL rises by 0.0861. In StableLM at 2 bits, the reverse happens."
+    ],
+    "novelty": "Channel shifting is already known (OS+, SageAttention, WKVQuant). The new parts are tracing the offset to the key-projection bias, a complete-grid substitution design that separates selected-coordinate effects from neighbour effects, and a comparison of fixed-mean removal against positional reconstruction.",
+    "how_they_did_it": "They fit full baseline and centred quantization grids. They then swap reconstructed outputs for the selected coordinates or their block neighbours, and measure one-token-continuation NLL. They use Qwen2.5-1.5B and 7B, StableLM-2-1.6B and Qwen3-1.7B. Evaluation uses 8 PG19 books and 30 WikiText windows of 2048 tokens, with a 128-token native prefix. Intervals come from paired bootstrap, with simultaneous bands for contrast families. Whole-model and LongBench tests (150 examples per model) check practical effects.",
+    "limits": "Only a few models are tested, and the text samples are small (8 books). The WikiText windows may not be independent, and masks are not recalibrated in whole-model tests. The attributions are conditional and not additive. The packed reference decodes 2.7–9.2 times slower than FP16, and the fused kernel measured does not include either correction. Several LongBench comparisons against FP16 and the other fixes are unresolved.",
+    "ideas_to_borrow": "For your own KV quantizers, check whether key-projection biases dominate the first-layer key range. If they do, subtract and restore R_t·b_K with no calibration. Also check whether your proxy metric (MSE or KL) agrees with NLL changes in the substitution ablations.",
+    "read_advice": "read"
+   }
+  },
+  {
+   "title": "Fine-Tuning Large Models on Smaller GPUs: Does Streaming the Model One Layer at a Time (Layer-Streamed QLoRA) Match Standard QLoRA?",
+   "url": "https://arxiv.org/abs/2612.03585",
+   "source": "arXiv ML and vision",
+   "venue": "arXiv cs.LG, cs.AI",
+   "abstract": "Fine-tuning adapts pretrained large language models (LLMs) to specific tasks and domains, but full-parameter fine-tuning requires substantial GPU memory and computational resources. Low-Rank Adaptation (LoRA) addresses this limitation by freezing pretrained weights and learning lightweight low-rank matrices. QLoRA further reduces memory requirements by quantizing the frozen model weights to 4-bit precision while maintaining trainable LoRA adapters. However, fine-tuning large quantized models are still constrained by GPU memory capacity. Layer-Streamed QLoRA addresses this challenge by keeping only a subset of model layers in GPU memory at a time and transferring layers between CPU and GPU as they are needed during the forward and backward passes. This reduces peak GPU memory use, at the cost of additional data-transfer overhead. We compare standard QLoRA and layer-streamed QLoRA on twelve configurations from the Phi-3, Qwen3, and Qwen3.5 families, spanning 0.6B to 32B parameters and fine-tuned on Dolly-15k. Ten configurations used the same GPU for both methods; the two largest standard runs used a second GPU. Across the twelve model configurations, benchmark scores are closely matched but not identical: the largest standard-versus-streamed gaps are 0.0099 on GSM8K and 0.0026 on MMLU, with no consistent direction favoring either method. Initial run final evaluation loss relative differences remain below 0.003, while logits and trained checkpoints are not numerically identical. We observed that streaming lowers peak GPU memory in every configuration, at the cost of 1.05$\\times$ to 4.99$\\times$ longer training on the same GPU, while retaining similar performance. This illustrates the possibility of training larger LLM models using lower computational resources.",
+   "authors": [
+    "Ashwini Mandal",
+    "Kashish Bataju",
+    "Projan Shakya",
+    "Supriya Adhikari",
+    "Shreya Shrestha",
+    "Kristina Ghimire",
+    "Vaghawan Ojha"
+   ],
+   "date": "2026-12-03",
+   "doi": "",
+   "arxiv_id": "2612.03585",
+   "pdf_url": "https://arxiv.org/pdf/2612.03585",
+   "score": 6,
+   "group": "your-field",
+   "reason": "Layer-streamed QLoRA trades GPU memory for transfer overhead; relevant to single-GPU memory, but it is a fine-tuning systems comparison.",
+   "read_level": "full text",
+   "brief": {
+    "one_line": "Layer-streamed QLoRA matches standard QLoRA on MMLU and GSM8K (gaps at most 0.0099) across 12 models, cutting peak VRAM but slowing training 1.05–4.99× at batch 1.",
+    "plain_summary": "QLoRA fine-tunes a 4-bit frozen model with small trainable adapters. Layer-streamed QLoRA keeps the frozen layers in CPU memory and copies them to the GPU one at a time. The authors compared standard and streamed QLoRA on 12 model setups (0.6B to 32B parameters) fine-tuned on Dolly-15k. Benchmark scores and losses were very close. Logits, gradients and weight updates were not identical. Streaming lowered peak memory in every case and let a 24 GB GPU fine-tune 27B and 32B models. Training was slower at batch size 1, but on an A100 with larger batches it was often slightly faster.",
+    "why_for_you": "It gives measured memory and speed numbers for offloading frozen 4-bit weights on one GPU, such as 32B in 7.3 GB peak versus 28.9 GB. The evaluation side is also useful. It separates method noise from seed noise and shows that weight and activation similarity metrics can disagree. It says nothing about quantization quality or inference, and the method itself comes from earlier work.",
+    "why_in_general": "Fine-tuning large models is limited by GPU memory. This paper checks whether a simple offloading scheme gives up accuracy, and it finds little or no loss on the two benchmarks used.",
+    "key_findings": [
+     "Largest standard-vs-streamed gaps: 0.0099 on GSM8K and 0.0026 on MMLU (both Qwen3-0.6B), with no consistent direction.",
+     "Peak VRAM dropped in every pair. Qwen3.5-27B went from 32.6 GB to 10.7 GB, and Qwen3-32B from 28.9 GB to 7.3 GB.",
+     "On the RTX 3090 at batch 1, streamed runs took 1.05–4.99× as long. On an A100 with larger batches, streaming was faster in 11 of 12 pairs (0.83–0.99×). Qwen3.5-27B was 1.10× at its smaller batch size. A Qwen3-0.6B test on an RTX 4090 suggests batch size, not the GPU, sets the sign.",
+     "Numerics differ even from an identical adapter start. Max logit difference was 0.53–6.48, and max gradient difference was 0.004–0.0625. Rebuilding the streamed model with the same seed reproduces its loss exactly.",
+     "Weight updates differ: cosine 0.18–0.76, Recall@5 0.003–0.063, static CKA 0.90–0.98. Dynamic CKA on hidden states is at least 0.994 for 11 of 12 models (Phi-3-medium is 0.923). Training loss stays within 2.2% and final eval loss within 0.28%.",
+     "At the 2B and 4B sizes, changing the seed moved scores more than changing the method (about 0.05 on GSM8K at 2B versus a method gap of at most 0.0061). This did not hold at 9B or on the A100 reruns."
+    ],
+    "novelty": "The streaming runtime is from earlier work (Makazhan, 2026). This paper's contribution is a paired empirical comparison across 12 models. It adds weight-space, activation-space and logit/gradient checks, plus a batch-size runtime analysis.",
+    "how_they_did_it": "They fine-tuned each model with NF4 weights, LoRA rank 64 and gradient checkpointing for 3 epochs on Dolly-15k (about 15k rows, 2048-token cap). Standard and streamed runs used the same data and settings. They evaluated MMLU (0-shot) and GSM8K (5-shot, 256-token cap) and compared losses, VRAM and time. They also compared weights (cosine, CKA, Recall@5), hidden states (CKA) and logits and gradients. Three Qwen3.5 models were rerun with a second seed, and all 12 pairs were rerun on an A100.",
+    "limits": "There is one dataset, two benchmarks and one seed for most models. The 27B and 32B pairs compare an A100 standard run with an RTX 3090 streamed run, so hardware is confounded. There is no standard-vs-standard numerical baseline, so the logit and gradient gaps cannot be attributed to streaming alone. The explanation for the A100 speedup is an untested conjecture, and no GPU below 24 GB was tried. Fine-tuning lowered GSM8K from the base scores, and the low base GSM8K scores for the two largest models came from the 256-token cap, not weak math.",
+    "ideas_to_borrow": "Use the seed-versus-method variance design when you compare any compression or offloading scheme against a baseline: rerun the baseline with a second seed to get a noise floor. Also test the double-buffered layer prefetch (two GPU buffers, copy overlapped with compute) for KV-cache or weight offload at larger batch sizes, where copy cost is hidden.",
+    "read_advice": "skim"
+   }
+  },
+  {
+   "title": "VP-OBS: Visual Token Pruning with Multi-Objective Optimal Brain Surgeon",
+   "url": "https://arxiv.org/abs/2612.03959",
+   "source": "arXiv ML and vision",
+   "venue": "arXiv cs.CV, cs.LG, math.OC",
+   "abstract": "Visual token pruning reduces the prefill computation and KV-cache cost of multimodal language models, but selecting a compact subset alone does not account for changes in visual coverage and attention aggregation. We propose VP-OBS, which models visual token pruning as coupled selection and compensation through its structural correspondence with the deletion--compensation principle of Optimal Brain Surgeon (OBS). A shared reconstruction objective captures visual coverage, attention normalization, and the fixed-reference output response. For selection, conditional kernel coverage iteratively favors information not yet represented by the retained tokens and reduces the influence of dense, redundant visual directions. For compensation, a bound-constrained quadratic program computes positive reweighting coefficients that adjust attention contributions while preserving the original retained embeddings. We evaluate VP-OBS across model families, model sizes, and visual-token retention rates, with task comparisons and targeted analyses of selection and compensation. On Qwen3-VL-30B-A3B, VP-OBS achieves 84.36% TextVQA accuracy at 50% visual-token retention, compared with 84.72% for the dense model, and 88.01% POPE F1 at 25% retention, compared with 88.60% for the dense model. These results highlight the value of coupling token selection and compensation through a shared reconstruction objective for retaining useful visual information under limited token budgets.",
+   "authors": [
+    "Shiwen Wang",
+    "Pengxiang Zhao",
+    "Xing Li",
+    "Xianzhi Yu",
+    "Yaoyuan Wang",
+    "Xiaoming Yuan"
+   ],
+   "date": "2026-12-03",
+   "doi": "",
+   "arxiv_id": "2612.03959",
+   "pdf_url": "https://arxiv.org/pdf/2612.03959",
+   "score": 6,
+   "group": "your-field",
+   "reason": "Visual token pruning with OBS-style compensation for prefill and KV cost; closely related method idea with a clear compensation step.",
+   "read_level": "full text",
+   "brief": {
+    "one_line": "VP-OBS prunes visual tokens with a coverage-based selector plus a QP-fitted positive attention weight per kept token, keeping 94% of dense accuracy at 10% retention on LLaVA-1.5-7B.",
+    "plain_summary": "Multimodal models use many image tokens, which makes prefill and the KV cache expensive. Training-free pruning drops tokens, but it also shrinks the attention softmax denominator, so the kept tokens get distorted weights. The authors treat pruning like Optimal Brain Surgeon: delete, then refit what remains. They pick tokens greedily with a density-aware kernel coverage score. Then they solve a small bound-constrained quadratic program for a positive mass per kept token and add its log to the attention logits. Token features stay unchanged. They report gains over FastV, PyramidDrop, CDPruner and a clean ERA variant on LLaVA and Qwen3-VL models. The gains are largest at 10% retention.",
+    "why_for_you": "This is a KV and prefill compression method with a clear compensation step. It is a close analogue of GPTQ-style delete-and-refit, applied to tokens instead of weights. The log-mass bias on kept keys is a cheap trick you could try in other KV eviction schemes. The ablations are factorial and paired. The CUDA Graph selector is a useful systems detail. It does not touch bit-width quantization.",
+    "why_in_general": "Visual tokens dominate cost in multimodal models. Principled compensation for pruning, instead of ad hoc fixes, could make aggressive pruning safer.",
+    "key_findings": [
+     "At 10% retention VP-OBS keeps 94.12% of dense accuracy on LLaVA-1.5-7B, 85.08% on Qwen3-VL-8B and 89.39% on Qwen3-VL-30B-A3B. FastV keeps 65.04% on LLaVA-7B, CDPruner 83.37%, and the clean ERA variant 91.42%.",
+     "On Qwen3-VL-4B at 10% retention over 21,579 instances, retention goes 87.61% (ERA anchors, unit mass), 87.65% (plain OBS gain), 90.12% (CKC), 91.29% (QP masses), 92.87% (with feature recycling).",
+     "In the 18-arm factorial, CKC averages 91.66% vs 90.04% for ERA selection and 89.74% for Joint. QP masses add only +1.27% marginal mean over unit masses (89.62% to 90.89%).",
+     "Mass compensation lowers first-token KL to the dense model at 10% retention. MMStar KL goes 0.175 to 0.115. POPE KL goes 2.67e-5 to 8.68e-6.",
+     "At 75% pruning on Qwen3-VL-8B, KV cache peak falls from 0.993 to 0.259 GB. Per-token decode latency goes from 42.07 to 38.13 ms (1.10x). The compiled selector takes 4.51 ms, 3.26x faster than uncompiled."
+    ],
+    "novelty": "It derives the compensation from one quadratic reconstruction objective. The objective covers coverage, softmax-denominator drift and output response. Earlier methods (ToMe, ERA) use heuristic cluster-size biases. Selection and compensation share the same Gram matrix.",
+    "how_they_did_it": "At decoder layer 0 they build a Gram matrix from a Gaussian kernel over token embeddings and attention profiles. They add terms for attention-partition drift and first-order output change. Stage 1 greedily picks K tokens by residual kernel energy, weighted by inverse local density. Stage 2 solves a QP with masses of at least 0.01 and adds log m to the kept keys' logits. They test on 5 to 7 backbones and 6 benchmarks at 50%, 25% and 10% budgets. A 21,579-instance factorial ablation uses Qwen3-VL-4B.",
+    "limits": "The ablation uses 128-token greedy decoding. This cuts dense MMStar to 33.2%, versus 62.67% under the official protocol. Pruning gains are measured on a crippled baseline, so they may not carry over. No seed variance or confidence intervals are given. The QP step adds only about 1 to 4 points, and the real decode speedup is small (1.10x). Baselines like FastV are held to different layer schedules, so final retention differs. The authors also wrote the ERA-PD-NR baseline themselves. Most text is promotional (\"establishes Pareto frontiers\").",
+    "ideas_to_borrow": "Test adding a fitted log-mass bias to the logits of kept keys in your KV eviction or merging methods. Fit it with a small bounded QP on a Gram matrix of attention profiles. Then check whether first-token KL to the dense model drops.",
+    "read_advice": "read"
+   }
+  },
+  {
+   "title": "MAB-Sparse: Accelerating MLLM Prefill via Modality-Aware Balanced N:M Activation Sparsity",
+   "url": "https://arxiv.org/abs/2612.03406",
+   "source": "arXiv ML and vision",
+   "venue": "arXiv cs.AI, cs.CV",
+   "abstract": "Multimodal large language models (MLLMs) process many visual and text tokens during prefill, making decoder linear layers a major inference bottleneck. N:M activation sparsity can reduce this cost, but existing methods overlook multimodal activation characteristics. Our work presents the first systematic study of N:M activation sparsity for MLLM prefill and identifies two key challenges: visual and text tokens rely on different important channels, and important channels compete for a fixed retention budget within local groups. To this end, we propose MAB-Sparse, a Modality-Aware Balanced N:M Activation Sparsity framework. First, Modality-aware Channel Reordering (MCR) combines modality-specific activation statistics with weight sensitivity to distribute important channels across local groups at three activation sites. Second, Head-aware Balanced Grouping (HBG) exploits head-level importance to construct stratified cross-head groups at shared within-head dimensions. Third, a fused CUDA packing kernel performs mapped reads, dynamic Top-$N$ selection, and sparse packing for direct sparse-GEMM execution. Experiments on four MLLMs and nine multimodal benchmarks show that MAB-Sparse better preserves performance than existing methods under 2:4, 4:8, and 8:16 sparsity, while achieving up to $1.62\\times$ decoder-prefill speedup.",
+   "authors": [
+    "Yaoxin Yang",
+    "Peng Ye",
+    "Maosen Zhao",
+    "Chenyu Huang",
+    "Xudong Tan",
+    "Jia Hao",
+    "Tao Chen"
+   ],
+   "date": "2026-12-03",
+   "doi": "",
+   "arxiv_id": "2612.03406",
+   "pdf_url": "https://arxiv.org/pdf/2612.03406",
+   "score": 6,
+   "group": "your-field",
+   "reason": "N:M activation sparsity for MLLM prefill with a fused kernel; relevant sparsity and speedup work.",
+   "read_level": "full text",
+   "brief": {
+    "one_line": "MAB-Sparse reorders channels by modality-aware importance before N:M activation sparsity, gaining about 2.5 points of retention over baselines and up to 1.62x decoder-prefill speedup at 2:4.",
+    "plain_summary": "Multimodal models process many image and text tokens during prefill, and the decoder linear layers dominate the cost. N:M activation sparsity keeps only N of every M activations per token, so sparse GEMM (matrix multiply) can run faster. The authors find that text and image tokens use different important channels. They also find that important channels crowd into the same local group and get dropped. Their fix reorders channels offline so important ones spread across groups, using separate text and visual statistics plus weight norms. A head-aware version handles the attention output. A fused CUDA kernel does the mapping, top-N selection and packing. On four MLLMs and nine benchmarks, it keeps more of the dense accuracy than three baselines, and it speeds up prefill by up to 1.62x on 2:4.",
+    "why_for_you": "This is training-free sparsity with a real kernel and honest ablations, and it is close to your work on sparsity and fast single-GPU inference. The channel-balancing step is a bin-packing (least-loaded assignment) idea that could transfer to other activation sparsity or quantization grouping. The link to 4-bit quantization is weak, but the grouping and permutation tricks are reusable.",
+    "why_in_general": "Prefill cost grows with long image and document inputs, and few methods target decoder linear layers for multimodal models. Hardware-friendly 2:4 sparsity gives real speedups without retraining.",
+    "key_findings": [
+     "Average retention of dense performance beats the strongest baseline by 2.63 points on the 8B models and 2.55 points on 32B. On 32B the margin is 3.95 points at 2:4.",
+     "Qwen3-VL-32B retains 95.02%, 96.36% and 97.04% of dense performance at 2:4, 4:8 and 8:16. The 30B-A3B MoE retains 92.57%, 95.19% and 96.19%.",
+     "At 2:4 on the 8B models, MME improves by 120.5 and 104.7 points, and MMStar by 3.0 and 3.8 points, over the best baseline.",
+     "Mechanism check: held-out retention of important channels rises from 73.03% to 79.13% on Qwen3-VL-8B and from 74.11% to 81.18% on LLaVA-OV-1.5-8B. At the attention output the gains are 11.83 and 15.94 points.",
+     "On an RTX 4090 at batch 16, decoder-prefill speedup is 1.61x on GQA and 1.62x on POPE. TTFT speedup is 1.39x and 1.38x. Batch 1 reaches 1.59x at 2K-4K tokens and 1.53x at 8K.",
+     "Ablations at 2:4 on Qwen3-VL-8B: MCR adds 0.78 points, HBG 1.05, and both 2.09. Random reordering helps by only 0.08 points on average, and importance-guided balancing beats it by 2.01. Weight-aware scoring adds 1.11 points. Separate text and visual statistics beat pooled ones by 1.38."
+    ],
+    "novelty": "It claims to be the first systematic study of N:M activation sparsity for MLLM prefill. Earlier work (Amber Pruner) targeted text-only LLMs. The new parts are modality-split importance, load-balanced channel permutation, cross-head grouping for attention output, and a fused map, top-N and pack kernel.",
+    "how_they_did_it": "They calibrate offline on 2,048 ShareGPT4V samples. They compute second-moment activation statistics per modality and combine them with weight column norms. Channels go in descending importance order into the least-loaded group, which gives a fixed permutation per layer and site. Consumer weight columns are reordered once offline. Online, one CUDA kernel reads through the permutation, picks the top-N by |x| times weight sensitivity, and writes CUTLASS-compatible packed values and metadata. They tested on LLaVA-OV-1.5-8B and Qwen3-VL 8B, 32B and 30B-A3B with LMMS-Eval, against Native Top-k, Wanda adapted to activations, and Amber Pruner.",
+    "limits": "Only 2:4 has a kernel and speedup measurement. 4:8 and 8:16 results are accuracy only, with no speed numbers. Speedup was measured on an RTX 4090, but accuracy runs were on an H200. Only decoder linear layers are sped up, so end-to-end TTFT gain is smaller (about 1.4x). Gains over baselines are often 1-3 points, and most ablations use one 8B model with no seed variance except the random-reordering runs (three seeds). Many ablations use GQA only. The paper does not report the cost of the offline calibration, and decoding stays dense.",
+    "ideas_to_borrow": "Try the least-loaded channel permutation, which is greedy bin packing by importance, as a grouping step for other group-wise schemes. For example, apply it to group-wise quantization scales or to N:M sparsity in text-only LLMs, and measure outlier-channel collisions before and after. The held-out retention-of-important-channels metric is also a cheap diagnostic for why a compressed model fails.",
+    "read_advice": "read"
+   }
+  }
+ ]
+}

@@ -47,6 +47,33 @@ def get(name: str) -> str:
         return ""
 
 
+def where(name: str) -> str:
+    """Where `get` finds the value: 'environment' (which includes .env), 'keyring', or ''."""
+    if os.environ.get(name, "").strip():
+        return "environment"
+    if not os.environ.get("PAPERBRIEF_NO_KEYRING"):
+        try:
+            import keyring
+
+            if keyring.get_password(KEYRING_SERVICE, name):
+                return "keyring"
+        except Exception:
+            pass
+    return ""
+
+
+def delete(name: str) -> bool:
+    if os.environ.get("PAPERBRIEF_NO_KEYRING"):
+        return False
+    try:
+        import keyring
+
+        keyring.delete_password(KEYRING_SERVICE, name)
+        return True
+    except Exception:
+        return False
+
+
 def put(name: str, value: str) -> bool:
     if os.environ.get("PAPERBRIEF_NO_KEYRING"):
         return False
