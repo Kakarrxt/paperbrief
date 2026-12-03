@@ -145,3 +145,26 @@ def test_papers_over_the_cap_stay_unseen(tmp_path):
     st.config.interests.max_candidates = 300
     assert runner.run(st, force=True) == 0
     assert store.count() > first
+
+
+def run_cli(argv):
+    try:
+        main(argv)
+    except SystemExit as e:
+        return e.code
+    return 0
+
+
+def test_init_without_input_exits_cleanly(tmp_path, monkeypatch):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    code = run_cli(["init", "--dir", str(tmp_path)])
+    assert isinstance(code, str) and "--non-interactive" in code
+    assert not (tmp_path / "paperbrief.yaml").exists()
+
+
+def test_init_rejects_unknown_pack(tmp_path):
+    code = run_cli(["init", "--dir", str(tmp_path), "--non-interactive", "--packs", "ml,nope"])
+    assert isinstance(code, str) and "Unknown pack(s): nope" in code
+    assert not (tmp_path / "paperbrief.yaml").exists()

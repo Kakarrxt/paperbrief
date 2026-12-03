@@ -35,9 +35,19 @@ def _settings(args) -> Settings:
 # ---------------------------------------------------------------- init
 
 
+def _input(prompt: str) -> str:
+    try:
+        return input(prompt)
+    except EOFError:
+        raise SystemExit(
+            "\nNo answer: input is closed (a script, pipe or CI). "
+            "Run `paperbrief init --non-interactive` with --preset and --packs instead."
+        ) from None
+
+
 def _ask(question: str, default: str = "") -> str:
     hint = f" [{default}]" if default else ""
-    answer = input(f"{question}{hint}: ").strip()
+    answer = _input(f"{question}{hint}: ").strip()
     return answer or default
 
 
@@ -45,7 +55,7 @@ def _choose(question: str, options: list[str], default: str) -> str:
     print(question)
     for i, o in enumerate(options, 1):
         print(f"  {i}. {o}{'  (default)' if o == default else ''}")
-    raw = input("> ").strip()
+    raw = _input("> ").strip()
     if raw.isdigit() and 1 <= int(raw) <= len(options):
         return options[int(raw) - 1]
     return raw if raw in options else default
@@ -95,6 +105,9 @@ def cmd_init(args) -> int:
     profile = "Describe your research here in plain words: topics, methods, questions, and what you do not need.\n"
     if args.packs:
         values["packs"] = [p.strip() for p in args.packs.split(",") if p.strip()]
+        unknown = [p for p in values["packs"] if p not in packs]
+        if unknown:
+            raise SystemExit(f"Unknown pack(s): {', '.join(unknown)}. Available: {', '.join(packs)}")
     if not args.non_interactive:
         print(
             "PaperBrief setup. Press Enter to accept a default. You can change everything later in paperbrief.yaml.\n"
@@ -103,7 +116,11 @@ def cmd_init(args) -> int:
         for name, pack in packs.items():
             print(f"  {name:16} {pack.get('description', '')}")
         chosen = _ask("Packs to use (comma-separated)", ",".join(values["packs"]) or "ml")
-        values["packs"] = [p.strip() for p in chosen.split(",") if p.strip() in packs]
+        named = [p.strip() for p in chosen.split(",") if p.strip()]
+        for p in named:
+            if p not in packs:
+                print(f"  skipped unknown pack '{p}'")
+        values["packs"] = [p for p in named if p in packs]
         print("\nModel presets:")
         for name, note in PRESET_NOTES.items():
             print(f"  {name:17} {note}")
