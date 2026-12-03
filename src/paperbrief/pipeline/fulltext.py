@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import re
 
 import httpx
@@ -62,7 +61,7 @@ def _jats(url: str, http: httpx.Client) -> str:
 
 
 def _unpaywall_pdf(doi: str, http: httpx.Client) -> str:
-    email = os.environ.get("PAPERBRIEF_CONTACT_EMAIL", "")
+    email = net.contact()
     if not email:
         return ""
     data = net.get(http, f"https://api.unpaywall.org/v2/{doi}", params={"email": email}, tries=1).json()

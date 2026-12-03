@@ -16,16 +16,38 @@ from paperbrief import __version__
 log = logging.getLogger(__name__)
 
 # Hosts whose terms ask for spaced, one-at-a-time requests (arXiv: one every 3 s, single connection).
-POLITE_HOSTS = {"arxiv.org": 3.0, "export.arxiv.org": 3.0, "rss.arxiv.org": 3.0, "eutils.ncbi.nlm.nih.gov": 0.4}
+POLITE_HOSTS = {
+    "arxiv.org": 3.0,
+    "export.arxiv.org": 3.0,
+    "rss.arxiv.org": 3.0,
+    "eutils.ncbi.nlm.nih.gov": 0.4,  # 3 requests/s without an API key
+    "api.crossref.org": 0.25,
+    "api.openalex.org": 0.15,
+    "api.biorxiv.org": 0.5,
+}
+MAX_RETRY_AFTER = 120.0
 _locks: dict[str, threading.Lock] = {}
 _last: dict[str, float] = {}
 _guard = threading.Lock()
 
 
-def user_agent(contact_env: str = "PAPERBRIEF_CONTACT_EMAIL") -> str:
-    contact = os.environ.get(contact_env, "").strip()
+_contact_env = "PAPERBRIEF_CONTACT_EMAIL"
+
+
+def set_contact_env(name: str) -> None:
+    """Use network.contact_email_env from the config for the User-Agent and API contact parameters."""
+    global _contact_env
+    _contact_env = name or "PAPERBRIEF_CONTACT_EMAIL"
+
+
+def contact() -> str:
+    return os.environ.get(_contact_env, "").strip()
+
+
+def user_agent() -> str:
+    contact_addr = contact()
     base = f"paperbrief/{__version__} (+https://github.com/Kakarrxt/paperbrief)"
-    return f"{base} mailto:{contact}" if contact else base
+    return f"{base} mailto:{contact_addr}" if contact_addr else base
 
 
 def client(timeout: int = 60) -> httpx.Client:
@@ -73,10 +95,21 @@ def get(http: httpx.Client, url: str, tries: int = 4, backoff: float = 20.0, **k
             # A host that does not resolve while the network is up is a dead feed, not a blip: fail now.
             if attempt == tries - 1 or not _resolves(host):
                 raise
+            r = None
         if attempt < tries - 1:
-            time.sleep(backoff * (attempt + 1))
-    assert r is not None
+            time.sleep(_retry_after(r) or backoff * (attempt + 1))
+    if r is None:
+        raise httpx.TransportError(f"no response from {host}")
     return r.raise_for_status()
+
+
+def _retry_after(r: httpx.Response | None) -> float:
+    """Seconds from a numeric Retry-After header, capped; 0 when absent or given as a date."""
+    raw = r.headers.get("retry-after", "") if r is not None else ""
+    try:
+        return min(max(float(raw), 0.0), MAX_RETRY_AFTER)
+    except ValueError:
+        return 0.0
 
 
 def wait_for_network(max_minutes: int, probe: str = "doi.org") -> bool:

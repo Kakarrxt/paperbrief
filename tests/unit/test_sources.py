@@ -66,8 +66,8 @@ def test_broken_feed_is_isolated():
         Feed(name="bad", type="rss", url="https://broken.test/feed"),
         Feed(name="ok", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"]),
     ]
-    papers, errors = fetch_all(feeds, SINCE)
-    assert len(papers) == 1 and errors == ["bad: HTTPStatusError"]
+    papers, errors, capped = fetch_all(feeds, SINCE)
+    assert len(papers) == 1 and errors == {"bad": "HTTPStatusError"} and capped == []
 
 
 def test_rss_entry_day_needs_a_day():

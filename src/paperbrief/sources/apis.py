@@ -22,8 +22,9 @@ def rxiv(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     server = feed.server or "biorxiv"
     wanted = {c.lower() for c in feed.categories}
     start, end = (since - timedelta(days=feed.overlap_days)).isoformat(), date.today().isoformat()
-    out, cursor, total = [], 0, 1
-    while cursor < total:
+    out: list[Paper] = []
+    cursor, total = 0, 1
+    while cursor < total and len(out) < feed.max_items:
         data = net.get(http, f"https://api.biorxiv.org/details/{server}/{start}/{end}/{cursor}").json()
         msg = (data.get("messages") or [{}])[0]
         total = int(msg.get("total", 0) or 0)
@@ -48,7 +49,7 @@ def rxiv(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
                     always_pass=_always(feed, True),
                 )
             )
-    return out
+    return out[: feed.max_items]
 
 
 def _openalex_abstract(inv: dict | None) -> str:
@@ -60,16 +61,24 @@ def _openalex_abstract(inv: dict | None) -> str:
 
 def openalex(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     filters = [f"from_publication_date:{(since - timedelta(days=feed.overlap_days)).isoformat()}", *feed.filters]
-    params = {"filter": ",".join(filters), "per-page": "100", "sort": "publication_date:desc"}
+    params = {"filter": ",".join(filters), "per-page": "200", "sort": "publication_date:desc", "cursor": "*"}
     if feed.query:
         params["search"] = feed.query
     if os.environ.get("OPENALEX_API_KEY"):
         params["api_key"] = os.environ["OPENALEX_API_KEY"]
-    if os.environ.get("PAPERBRIEF_CONTACT_EMAIL"):
-        params["mailto"] = os.environ["PAPERBRIEF_CONTACT_EMAIL"]
-    data = net.get(http, "https://api.openalex.org/works", params=params).json()
+    if net.contact():
+        params["mailto"] = net.contact()
+    works: list[dict] = []
+    while len(works) < feed.max_items:
+        data = net.get(http, "https://api.openalex.org/works", params=params).json()
+        page = data.get("results", [])
+        works += page
+        nxt = (data.get("meta") or {}).get("next_cursor")
+        if not page or not nxt:
+            break
+        params["cursor"] = nxt
     out = []
-    for w in data.get("results", []):
+    for w in works[: feed.max_items]:
         loc = (w.get("primary_location") or {}).get("source") or {}
         doi = (w.get("doi") or "").replace("https://doi.org/", "")
         out.append(
@@ -93,13 +102,22 @@ def _crossref_items(http: httpx.Client, path: str, since: date, feed: Feed) -> l
     kind = "from-created-date"  # new Crossref records; issue dates can be weeks off
     params = {
         "filter": f"{kind}:{(since - timedelta(days=feed.overlap_days)).isoformat()}",
-        "rows": "100",
+        "rows": str(min(200, feed.max_items)),
         "sort": "created",
         "order": "desc",
+        "cursor": "*",
     }
-    if os.environ.get("PAPERBRIEF_CONTACT_EMAIL"):
-        params["mailto"] = os.environ["PAPERBRIEF_CONTACT_EMAIL"]
-    return net.get(http, f"https://api.crossref.org/{path}", params=params).json()["message"].get("items", [])
+    if net.contact():
+        params["mailto"] = net.contact()
+    items: list[dict] = []
+    while len(items) < feed.max_items:
+        msg = net.get(http, f"https://api.crossref.org/{path}", params=params).json()["message"]
+        page = msg.get("items", [])
+        items += page
+        if not page or not msg.get("next-cursor") or len(page) < int(params["rows"]):
+            break
+        params["cursor"] = msg["next-cursor"]
+    return items[: feed.max_items]
 
 
 def resolve_issn(http: httpx.Client, name: str) -> tuple[str, str]:
@@ -139,7 +157,12 @@ def crossref(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
 def pubmed(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     days = max(1, (date.today() - since).days + feed.overlap_days)
     base = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
-    extra = {"api_key": os.environ["NCBI_API_KEY"]} if os.environ.get("NCBI_API_KEY") else {}
+    # NCBI asks every E-utilities client to identify itself with `tool` and, where possible, `email`.
+    extra = {"tool": "paperbrief"}
+    if net.contact():
+        extra["email"] = net.contact()
+    if os.environ.get("NCBI_API_KEY"):
+        extra["api_key"] = os.environ["NCBI_API_KEY"]
     ids = net.get(
         http,
         f"{base}/esearch.fcgi",
@@ -148,20 +171,22 @@ def pubmed(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
             "term": feed.query or "",
             "reldate": str(days),
             "datetype": "edat",
-            "retmax": "200",
+            "retmax": str(min(feed.max_items, 9999)),
             "retmode": "json",
             **extra,
         },
     ).json()["esearchresult"]["idlist"]
-    if not ids:
-        return []
-    root = ET.fromstring(
-        net.get(
-            http, f"{base}/efetch.fcgi", params={"db": "pubmed", "id": ",".join(ids), "retmode": "xml", **extra}
-        ).content
-    )
+    articles: list[ET.Element] = []
+    for start in range(0, len(ids), 200):
+        batch = ",".join(ids[start : start + 200])
+        root = ET.fromstring(
+            net.get(
+                http, f"{base}/efetch.fcgi", params={"db": "pubmed", "id": batch, "retmode": "xml", **extra}
+            ).content
+        )
+        articles += list(root.iter("PubmedArticle"))
     out = []
-    for art in root.iter("PubmedArticle"):
+    for art in articles:
         node = art.find(".//ArticleTitle")
         title = "".join(node.itertext()) if node is not None else ""
         abstract = " ".join("".join(a.itertext()) for a in art.iter("AbstractText"))
