@@ -121,3 +121,13 @@ def test_keyword_matches_rank_before_unfiltered_journal_items():
     candidates, overflow = split(journal + matches, it)
     assert [c.title for c in candidates] == ["KV cache quantization", "Quantization of LLMs"]
     assert len(overflow) == 5
+
+
+def test_chat_chunks_fit_and_are_never_empty():
+    from paperbrief.deliver import _chunks
+
+    text = "Title\n" + "x" * 4500 + "\n\nshort line\n" + "y" * 10
+    parts = _chunks(text, 1900)
+    assert all(0 < len(p) <= 1900 and p.strip() for p in parts)
+    assert "".join(parts).replace("\n", "") == text.replace("\n", "")
+    assert _chunks("", 1900) == [] and _chunks("a\nb", 1900) == ["a\nb\n"]

@@ -91,12 +91,16 @@ def _post(url: str, payload: dict) -> None:
 
 
 def _chunks(text: str, size: int) -> list[str]:
-    out, cur = [], ""
+    """Split on line breaks into parts of at most `size` characters; a longer line is cut. No empty parts."""
+    out: list[str] = []
+    cur = ""
     for line in text.split("\n"):
-        if len(cur) + len(line) + 1 > size:
-            out.append(cur)
-            cur = ""
-        cur += line + "\n"
+        for piece in [line[i : i + size - 1] for i in range(0, len(line), size - 1)] or [""]:
+            if len(cur) + len(piece) + 1 > size:
+                if cur.strip():
+                    out.append(cur)
+                cur = ""
+            cur += piece + "\n"
     return out + [cur] if cur.strip() else out
 
 
