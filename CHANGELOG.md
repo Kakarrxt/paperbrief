@@ -4,6 +4,23 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
+### Fixed
+- Keyword matches now rank before papers from feeds without the keyword filter. Before, a journal feed with many items (JMLR lists 244) could fill `max_candidates`, so keyword-matched papers never reached the AI.
+- RSS entries dated before the run window are dropped. Year-only and month-only dates are kept.
+- Papers that match a keyword or author but do not fit under `max_candidates` stay unseen and compete again in the next run. Before, they were marked seen without being scored.
+- `init` exits with a hint instead of a traceback when input is closed (scripts, pipes, CI).
+- `init --packs` rejects unknown packs; the guided prompt names the packs it skips.
+- `preview` prints the file it wrote, or says that nothing was written.
+- `add` writes its own preview (`<date> added.html`) and no longer replaces the daily preview or the site page.
+- `models claude-cli` and `models codex-cli` list the models the presets use, instead of asking for the LiteLLM extra.
+
+### Changed
+- A release tag now publishes to TestPyPI, PyPI, GitHub Releases and the GitHub Container Registry (`ghcr.io/kakarrxt/paperbrief`).
+- The package version has one source: `src/paperbrief/__init__.py`.
+- Dependabot groups updates into one pull request per ecosystem each month.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
