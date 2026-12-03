@@ -1,0 +1,44 @@
+# Scheduling
+
+Set `schedule:` in `paperbrief.yaml`, then:
+
+```bash
+paperbrief schedule show      # print what would be installed
+paperbrief schedule install
+paperbrief schedule status
+paperbrief schedule remove
+```
+
+Times are this machine's local time. With `catch_up: true` (the default), a run after a missed day includes everything since the last successful run.
+
+## macOS (launchd)
+
+- **Installs to:** `~/Library/LaunchAgents/com.paperbrief.run.plist`.
+- **Logs:** `paperbrief-data/logs/scheduler.out` and `scheduler.err`.
+- **Keep the config outside `Documents`, `Desktop` and `Downloads`.** macOS privacy protection blocks background jobs there until someone clicks Allow, and at 7 am nobody is there to click it.
+- **Sleep:**
+  - A Mac that is asleep runs a missed job when it wakes.
+  - A closed lid on battery sleeps the Mac, even with "prevent sleep" settings.
+  - To run with the lid closed, keep it on power, or use a keep-awake app such as Amphetamine, with a trigger shortly before your run time.
+  - After a wake without Wi-Fi, PaperBrief waits up to `network.wait_minutes`.
+- **You must be logged in.** A locked screen is fine.
+
+## Linux (systemd or cron)
+
+- **systemd:** `~/.config/systemd/user/paperbrief.{service,timer}`, with `Persistent=true` so missed runs catch up. To run while you are logged out: `loginctl enable-linger $USER`.
+- **cron:** lines tagged `# paperbrief`, added to your crontab. Missed runs do not catch up, but the next run covers the gap.
+
+## Windows (Task Scheduler)
+
+One weekly task per time, named `PaperBrief HHMM`, running `python -m paperbrief run --config …`. In Task Scheduler, tick "Run task as soon as possible after a scheduled start is missed".
+
+## GitHub Actions (no computer needed)
+
+1. Create a **private** repository. Add your `paperbrief.yaml` and `profile.md`, but **not** `.env`.
+2. Copy `templates/github-actions/paperbrief.yml` to `.github/workflows/paperbrief.yml`.
+3. Add your secrets under Settings → Secrets and variables → Actions: for example `ANTHROPIC_API_KEY`, `PAPERBRIEF_SMTP_PASSWORD`.
+4. Edit the `cron:` line. It uses **UTC**: 07:00 at UTC+8 is `0 23 * * *` on the day before.
+
+How it behaves:
+- The workflow commits `paperbrief-data/state/seen.sqlite` back to the repository, so each paper is sent once. That daily commit also keeps the schedule alive: GitHub pauses scheduled workflows in repositories with no activity for 60 days.
+- The CLI providers (`claude-cli`, `codex-cli`) need an interactive login, so on GitHub Actions use a `litellm` provider with an API key.

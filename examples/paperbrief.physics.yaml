@@ -1,0 +1,105 @@
+# PaperBrief configuration. Every option is explained here and in docs/configuration.md.
+# Secrets (API keys, passwords, webhooks) never go in this file: put them in .env next to it,
+# in your shell environment, or in the OS keyring (`paperbrief secret set NAME`).
+version: 1
+
+# Who the digest is for. The AI uses this to pick papers and to say why each one matters to you.
+profile:
+  description_file: profile-example.md     # plain-language description of your work (edit it freely)
+  reader_level: researcher           # student | researcher | clinician | general
+  language: English                  # language of the briefs
+
+# What to look for before any AI runs (cheap keyword filter on high-volume sources).
+interests:
+  keywords:
+    # topic_name: {weight: 2, terms: ["term one", "term two"]}
+    example_topic:
+      weight: 2
+      terms: []
+  authors: []       # people whose new papers always get a look
+  exclude: []                       # titles with these words lose points
+  min_keyword_score: 2              # lower = more candidates reach the AI
+  max_candidates: 300               # most papers sent to the AI scorer per run
+
+# Where papers come from. Packs are ready-made source lists per field: `paperbrief packs`.
+sources:
+  packs: ["physics", "earth"]
+  journals: []                      # any journal by name or ISSN, e.g. ["Nature Physics", "1476-4687"]
+  feeds: []                         # your own feeds; see docs/sources-and-packs.md for every type
+  #  - {name: My RSS, type: rss, url: "https://example.org/feed.xml"}
+  #  - {name: PubMed CRISPR, type: pubmed, query: "CRISPR screen[Title/Abstract]"}
+  #  - {name: OpenAlex topic, type: openalex, query: "graph neural networks", filters: []}
+  disable: []                       # feed names from packs you do not want
+
+# How many papers to keep.
+selection:
+  min_score: 8                      # AI score 0-10 a paper needs; 7 = more papers, 9 = only the best
+  max_papers: 0                     # 0 = no cap
+  top_picks: 5                      # papers shown first
+
+# Which AI does what. Pick a preset, then override any stage below.
+# Presets: subscription-cli, claude-cli, codex-cli, anthropic, openai, gemini, free-local, mock
+# Providers: litellm (OpenAI, Anthropic, Gemini, OpenRouter, Ollama, ...), claude-cli, codex-cli, mock, none
+# effort: low | medium | high (more effort = better reasoning, slower, more usage)
+models:
+  preset: claude-cli
+  # rank:     {provider: litellm, model: "anthropic/claude-haiku-5-5", effort: low, batch_size: 60}
+  # brief:    {provider: litellm, model: "anthropic/claude-sonnet-5-5", effort: medium, parallel: 4}
+  # edit:     {provider: none}       # optional second pass that polishes every brief
+  # overview: {provider: litellm, model: "anthropic/claude-sonnet-5-5", effort: low}
+  # Any stage also takes: timeout (s), parallel, batch_size, max_tokens, fallback: ["other/model"]
+
+# What each brief contains.
+brief:
+  length: standard                  # short | standard | detailed
+  full_text: true                   # read the full paper when it is legally open access
+  max_fulltext_chars: 60000
+  sections:
+    plain_summary: true
+    why_for_you: true
+    why_in_general: true
+    key_findings: true
+    novelty: true
+    how_they_did_it: true
+    limits: true
+    ideas_to_borrow: true           # methods from the paper you could try in your own work
+
+# Hard limits per run (0 = no limit). A run that hits a limit stops cleanly and sends what it has.
+budget:
+  max_calls: 0
+  max_tokens: 0
+  max_usd: 0                        # only for providers that report cost
+
+# When it runs (this machine's local time). Install with `paperbrief schedule install`.
+schedule:
+  days: ["mon", "tue", "wed", "thu", "fri"]
+  times: ["07:00"]
+  frequency: daily               # daily | weekly
+  weekly_day: fri                   # used when frequency is weekly
+  catch_up: true                    # after a missed day, include everything since the last run
+  backend: auto                     # auto | launchd | systemd | cron | windows | github-actions
+
+# Where the digest goes. Turn on any number of channels.
+delivery:
+  email:
+    enabled: false
+    method: smtp                    # smtp | resend
+    smtp_preset: gmail             # gmail | outlook | custom (then set host and port)
+    sender: ""
+    to: []
+    password_env: PAPERBRIEF_SMTP_PASSWORD   # name of the secret holding the app password
+  slack: {enabled: false, url_env: SLACK_WEBHOOK_URL}
+  discord: {enabled: false, url_env: DISCORD_WEBHOOK_URL}
+  telegram: {enabled: false, token_env: TELEGRAM_BOT_TOKEN, chat_id_env: TELEGRAM_CHAT_ID}
+  markdown: {enabled: true, folder: digests, save_checkboxes: true}   # e.g. point folder at your Obsidian vault
+  site: {enabled: false, folder: site, title: PaperBrief, rss: true, base_url: ""}
+  send_empty: false                 # send a "nothing today" message on empty days
+  notify_on_failure: true
+
+network:
+  contact_email_env: PAPERBRIEF_CONTACT_EMAIL   # optional; polite APIs and Unpaywall full-text lookups
+  wait_minutes: 180                 # wait this long for the network after the computer wakes
+
+storage:
+  data_dir: paperbrief-data         # state, logs, traces and previews
+  trace_keep_days: 14
