@@ -20,6 +20,6 @@ Start with `paperbrief doctor` (add `--feeds` to test every source). Logs are in
 | Too many papers | Floor too low or keywords too broad | `selection.min_score: 9`; add `interests.exclude` terms |
 | Too few papers | Floor too high or keywords too narrow | `selection.min_score: 7`; lower `min_keyword_score`; add packs |
 | Briefs say "abstract only" | Paywalled papers | Expected. Set `PAPERBRIEF_CONTACT_EMAIL` and install `[pdf]` to read open copies |
-| Run is slow | Many papers at high effort | Lower `brief.effort`, raise `brief.parallel`, or set `selection.max_papers` |
+| Run is slow | Many papers at high effort | Lower `models.brief.effort`, raise `models.brief.parallel`, or set `selection.max_papers` |
 
 Still stuck? Open an issue with the log lines. Remove any secrets and private paths first.

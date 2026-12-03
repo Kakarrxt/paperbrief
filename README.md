@@ -72,9 +72,9 @@ Every setup path writes the same file, `paperbrief.yaml`, which you can edit by 
 | Guided questions | `paperbrief init` | Most people |
 | Let the AI draft it | `paperbrief init --ai "I study X with Y methods" --seeds 10.1038/... 2401.01234` | A fast start. The AI writes your profile, keywords and pack choice from your words and a few papers you like; you review the result |
 | No questions | `paperbrief init --non-interactive --preset claude-cli --packs ml,cs` | Scripts and servers |
-| Copy an example | `cp examples/paperbrief.ml.yaml paperbrief.yaml` | People who like editing YAML |
+| Copy an example | From a clone of this repository: `cp examples/paperbrief.ml.yaml paperbrief.yaml && cp examples/profile-example.md .` | People who like editing YAML |
 | GitHub Actions | copy [`templates/github-actions/paperbrief.yml`](templates/github-actions/paperbrief.yml) | When no computer can stay on |
-| Docker | `docker run --rm -v "$PWD:/config" paperbrief run` | Servers |
+| Docker | `docker run --rm -v "$PWD:/config" ghcr.io/kakarrxt/paperbrief` (the folder must be writable; use an API preset, the image has no Claude Code or Codex CLI) | Servers |
 
 Any AI assistant (Claude Code, Codex, ChatGPT, …) can edit `paperbrief.yaml` and `profile.md` for you. Point it at [docs/setup-with-ai.md](docs/setup-with-ai.md), which gives it the rules.
 
@@ -203,7 +203,7 @@ Every AI call is logged in `paperbrief-data/logs/trace/<run>/` with its prompt, 
   - summaries and links are stored, never full text;
   - arXiv and NCBI rate limits are respected;
   - set `PAPERBRIEF_CONTACT_EMAIL` so APIs can reach you.
-- **Costs:** `paperbrief cost` estimates usage per run. `budget:` sets hard caps on calls, tokens and dollars. A run that hits a cap stops cleanly and sends what it has.
+- **Costs:** `paperbrief cost` estimates usage per run. `budget:` sets caps on calls, tokens and dollars, checked before each call; parallel calls can pass a cap by a few calls. A run that hits a cap stops cleanly and sends what it has.
 - **Fail-safes:**
   - a run lock, so two runs never overlap;
   - a wait for the network after wake-up, then retries with backoff;
