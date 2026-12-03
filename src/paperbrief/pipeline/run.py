@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import shutil
 import sys
@@ -33,8 +32,9 @@ class FetchFailed(RuntimeError):
 
 def open_store(st: Settings) -> Store:
     """The run state of this config. The first config to use a state folder is recorded as its owner."""
-    config_id = hashlib.sha1(str(st.path.resolve()).encode()).hexdigest()[:12]
-    store = Store(st.dir("state") / "seen.sqlite", config_id)
+    # Outbox rows are owned by the config file name: it survives moving the folder, and keeps configs that
+    # share a state folder (set explicitly) from sending or dropping each other's digests.
+    store = Store(st.dir("state") / "seen.sqlite", st.path.name)
     if not store.get("owner"):
         store.set("owner", st.path.name)
     return store
@@ -271,7 +271,8 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
             store.mark_seen([p for p in new if id(p) not in held and id(p) not in chosen])
             # Selected papers are held too until the outbox entry marks them seen, so a crash before that point
             # cannot lose a paper whose feed checkpoint has already moved.
-            store.hold([p for p in new if id(p) in held or id(p) in chosen])
+            store.hold([p for p in new if id(p) in held])
+            store.hold([p for p in new if id(p) in chosen], count=False)
             store.record_feeds([f.name for f in st.feeds if f.name not in errors], errors, [f.name for f in st.feeds])
             to_hold = list(selected)
         if not selected and not st.config.delivery.send_empty:

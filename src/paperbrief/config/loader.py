@@ -214,7 +214,12 @@ def load(explicit: str | None = None) -> Settings:
     if not profile.strip():
         warnings.append("profile is empty: briefs cannot say why a paper matters to you.")
     feeds, feed_warn = _feeds(cfg)
-    data_dir = Path(cfg.storage.data_dir).expanduser() if cfg.storage.data_dir else default_data_dir(path)
+    # 0.x configs wrote `data_dir: paperbrief-data` explicitly; treat that like the default, so the folder's owner
+    # rule still keeps two profiles in one folder apart.
+    explicit = (
+        cfg.storage.data_dir if cfg.storage.data_dir not in (None, "paperbrief-data", "paperbrief-data/") else None
+    )
+    data_dir = Path(explicit).expanduser() if explicit else default_data_dir(path)
     if not data_dir.is_absolute():
         data_dir = path.parent / data_dir
     data_dir.mkdir(parents=True, exist_ok=True)

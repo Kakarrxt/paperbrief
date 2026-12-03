@@ -319,3 +319,84 @@ def test_two_feeds_with_one_name_get_distinct_names(tmp_path):
     two = '  feeds:\n    - {name: Same, type: rss, url: "https://a.test/rss"}\n    - {name: Same, type: rss, url: "https://b.test/rss"}'
     st = loader.load(str(write_config(tmp_path, feeds=two)))
     assert [f.name for f in st.feeds] == ["Same", "Same (2)"] and any("Same (2)" in w for w in st.warnings)
+
+
+def test_a_selected_paper_is_not_used_up_by_holding(tmp_path):
+    st = load(tmp_path)
+    store = runner.open_store(st)
+    p = Paper(title="A paper held four times already", url="https://x.test/4", source="s", venue="v")
+    for _ in range(4):
+        store.hold([p])
+    store.hold([p], count=False)
+    assert store.pending()[0] and store.db.execute("SELECT tries FROM pending").fetchone()[0] == 4
+
+
+def test_old_explicit_data_dir_still_keeps_profiles_apart(tmp_path):
+    path = write_config(tmp_path, extra="storage: {data_dir: paperbrief-data}")
+    st = loader.load(str(path))
+    runner.open_store(st)
+    lab = tmp_path / "lab.yaml"
+    lab.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    assert loader.load(str(lab)).data_dir == tmp_path / "paperbrief-data-lab.yaml"
+
+
+def test_rows_of_another_config_in_a_shared_folder_are_left_alone(tmp_path, monkeypatch):
+    path = write_config(tmp_path, extra="storage: {data_dir: shared}")
+    st = loader.load(str(path))
+    other = runner.open_store(st)
+    other.config_id = "lab.yaml"
+    other.outbox_add({"chat": "c"}, {"slack": "x"}, [])
+    assert runner.open_store(st).outbox() == ([], [])
+    assert deliver.retry_outbox(st, runner.open_store(st)) == ([], [])
+    assert other.has_outbox()
+
+
+def test_an_expired_digest_that_cannot_be_saved_stays_queued(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    store = runner.open_store(st)
+    store.outbox_add({"chat": "c", "html": "<p>d</p>"}, {"slack": "x"}, [])
+    store.db.execute("UPDATE outbox SET created = ?", ((date.today() - timedelta(days=11)).isoformat(),))
+    store.db.commit()
+    monkeypatch.setattr(type(st.dir("out")), "write_text", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    sent, errors = deliver.retry_outbox(st, store)
+    assert "could not be saved" in errors[0] and store.outbox()[1]
+
+
+def test_a_destination_learned_late_is_bound_for_later_parts(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    st.config.delivery.discord.enabled = True
+    store = runner.open_store(st)
+    body = "\n".join(f"line {i} " + "x" * 90 for i in range(60))
+    store.outbox_add({"chat": body}, {"discord": ""}, [])
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.example.test/A")
+    posts = []
+
+    def first_part_only(url, payload):
+        posts.append(url)
+        if len(posts) == 2:
+            raise deliver.DeliveryError("rate limited")
+
+    monkeypatch.setattr(deliver, "_post", first_part_only)
+    deliver.retry_outbox(st, store)
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.example.test/B")
+    monkeypatch.setattr(deliver, "_post", lambda url, payload: posts.append(url))
+    deliver.retry_outbox(st, store)
+    assert "https://discord.example.test/B" not in posts and store.outbox() == ([], [])
+
+
+def test_add_with_no_usable_score_sends_nothing(tmp_path, monkeypatch):
+    from paperbrief.cli import main
+    from paperbrief.pipeline import ai
+
+    monkeypatch.setattr(
+        "paperbrief.sources.resolve.resolve",
+        lambda i, http: Paper(
+            title=f"Added paper {i}", url="https://x.test", source="added", venue="v", doi=f"10.9/{i}"
+        ),
+    )
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [{"id": "p0", "score": "high"}]})
+    write_config(tmp_path)
+    try:
+        main(["add", "--config", str(tmp_path / "paperbrief.yaml"), "a1"])
+    except SystemExit as e:
+        assert e.code == 1

@@ -160,15 +160,17 @@ class Store:
         ).fetchall()
         return [paper_from_json(r[0]) for r in rows], expired
 
-    def hold(self, papers: list[Paper]) -> None:
+    def hold(self, papers: list[Paper], count: bool = True) -> None:
+        """Keep papers for a later run. count=False keeps them without using up one of their PENDING_TRIES
+        (papers chosen for this run's digest, held only until the outbox entry marks them seen)."""
         today = date.today().isoformat()
         with self.db:
             for p in papers:
                 fresh = dataclasses.replace(p, score=0, reason="", brief={}, num=0, read_level="abstract only")
                 self.db.execute(
-                    "INSERT INTO pending VALUES (?, ?, ?, 1) "
-                    "ON CONFLICT(key) DO UPDATE SET paper = excluded.paper, tries = tries + 1",
-                    (p.keys[0], paper_to_json(fresh), today),
+                    "INSERT INTO pending VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(key) DO UPDATE SET paper = excluded.paper, tries = tries + excluded.tries",
+                    (p.keys[0], paper_to_json(fresh), today, 1 if count else 0),
                 )
 
     # ---------------------------------------------------------------- delivery outbox
@@ -234,25 +236,38 @@ class Store:
             self.db.execute("UPDATE outbox SET last_error = ? WHERE id = ?", (error, box))
 
     def has_outbox(self) -> bool:
-        return self.db.execute("SELECT 1 FROM outbox LIMIT 1").fetchone() is not None
+        return (
+            self.db.execute("SELECT 1 FROM outbox WHERE config = ? LIMIT 1", (self.config_id,)).fetchone() is not None
+        )
+
+    def outbox_drop(self, box: str) -> None:
+        with self.db:
+            self.db.execute("DELETE FROM outbox WHERE id = ?", (box,))
+
+    def outbox_dest(self, box: str, channel: str, fp: str) -> None:
+        """Bind a channel that had no known destination to the one it is now sent to."""
+        with self.db:
+            dest = self._row(box, "dest")
+            if dest is not None:
+                dest[channel] = fp
+                self.db.execute("UPDATE outbox SET dest = ? WHERE id = ?", (json.dumps(dest), box))
 
     def outbox(self) -> tuple[list[Queued], list[Queued]]:
-        """Digests with channels still to send, and those dropped after OUTBOX_DAYS.
+        """This config's digests with channels still to send, and those older than OUTBOX_DAYS (still stored).
 
-        A dropped digest's papers stay seen: some channels may have had it, and sending them again would be worse.
-        The caller saves the dropped digest as a file, so nothing is lost silently.
+        Rows of other configs that share the folder are left alone. The caller saves an expired digest as a file
+        and only then removes it with outbox_drop. Its papers stay seen: some channels may have had it.
         """
         cutoff = (date.today() - timedelta(days=OUTBOX_DAYS)).isoformat()
         cols = "id, payload, todo, dest, parts"
 
-        def rows(where: str) -> list[Queued]:
-            found = self.db.execute(f"SELECT {cols} FROM outbox WHERE {where} ORDER BY id", (cutoff,)).fetchall()
+        def rows(cond: str) -> list[Queued]:
+            found = self.db.execute(
+                f"SELECT {cols} FROM outbox WHERE config = ? AND {cond} ORDER BY id", (self.config_id, cutoff)
+            ).fetchall()
             return [Queued(r[0], json.loads(r[1]), json.loads(r[2]), json.loads(r[3]), json.loads(r[4])) for r in found]
 
-        with self.db:
-            old = rows("created < ?")
-            self.db.execute("DELETE FROM outbox WHERE created < ?", (cutoff,))
-        return rows("created >= ?"), old
+        return rows("created >= ?"), rows("created < ?")
 
 
 def _lock(f) -> None:

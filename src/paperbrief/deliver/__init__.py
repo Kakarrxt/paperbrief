@@ -202,12 +202,10 @@ def destination(st: Settings, channel: str) -> str:
     return t["fp"] if t else ""
 
 
-def send_one(
-    st: Settings, channel: str, payload: dict, done_parts: int = 0, on_part=None, to: dict | None = None
-) -> None:
-    """Send one channel to the resolved target `to`. Split chat messages skip the first done_parts parts."""
+def send_one(st: Settings, channel: str, payload: dict, to: dict | None, done_parts: int = 0, on_part=None) -> None:
+    """Send one channel to `to`, the target the caller resolved once (None: a secret is missing).
+    Split chat messages skip the first done_parts parts."""
     d = st.config.delivery
-    to = to if to is not None else target(st, channel)
     if channel == "email":
         send_email(d.email, payload["subject"], payload["text"], payload.get("html"), payload.get("email_to"))
         return
@@ -255,9 +253,9 @@ def send_all(
                 st,
                 channel,
                 payload,
+                targets[channel] if channel in targets else target(st, channel),
                 parts.get(channel, 0),
                 (lambda n, ch=channel: on_part(ch, n)) if on_part else None,
-                targets.get(channel) if channel in targets else target(st, channel),
             )
         except Refused as exc:
             if on_refused:
@@ -400,10 +398,17 @@ def retry_outbox(st: Settings, store: Store) -> tuple[list[str], list[str]]:
     now is kept for the next run. A digest dropped after OUTBOX_DAYS is saved in paperbrief-data/out.
     """
     done, errors = [], []
-    pending, dropped = store.outbox()
-    for q in dropped:
+    pending, expired = store.outbox()
+    for q in expired:
         page = st.dir("out") / f"{q.id} undelivered.html"
-        page.write_text(q.payload.get("html") or q.payload.get("text") or q.payload.get("chat", ""), encoding="utf-8")
+        try:
+            page.write_text(
+                q.payload.get("html") or q.payload.get("text") or q.payload.get("chat", ""), encoding="utf-8"
+            )
+        except OSError as exc:
+            errors.append(f"an expired digest could not be saved ({exc}); it stays queued")
+            continue
+        store.outbox_drop(q.id)
         msg = f"a digest could not be sent to {', '.join(q.todo)} for {OUTBOX_DAYS} days; it is saved as {page}"
         log.error(msg)
         errors.append(msg)
@@ -421,6 +426,8 @@ def retry_outbox(st: Settings, store: Store) -> tuple[list[str], list[str]]:
             elif before and before != now["fp"]:
                 log.warning("digest %s: %s now goes somewhere else; the old digest is not sent there", q.id, ch)
             else:
+                if not before:
+                    store.outbox_dest(q.id, ch, now["fp"])  # bind it now, so later parts cannot go elsewhere
                 go.append(ch)
                 targets[ch] = now
                 continue
