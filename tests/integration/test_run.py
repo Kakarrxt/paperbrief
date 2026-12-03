@@ -67,8 +67,21 @@ def test_budget_cap_still_delivers(tmp_path):
 
 def test_lock_blocks_overlap(tmp_path):
     st = load(tmp_path)
-    (st.dir("state") / "run.lock").write_text("123")
+    import os
+
+    (st.dir("state") / "run.lock").write_text(str(os.getppid()))
     assert runner.run(st, force=True) == 4
+
+
+def test_lock_of_a_dead_process_is_replaced(tmp_path):
+    import subprocess
+    import sys
+
+    dead = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+    st = load(tmp_path)
+    (st.dir("state") / "run.lock").write_text(dead.stdout.strip())
+    assert runner.run(st, force=True) == 0
+    assert not (st.dir("state") / "run.lock").exists()
 
 
 def test_delivery_failure_is_not_marked_seen(tmp_path, monkeypatch):
@@ -257,3 +270,15 @@ def test_every_feed_failing_is_a_failed_run(tmp_path):
     st = load(tmp_path, feeds=feeds)
     assert runner.run(st, force=True) == 1
     assert Store(st.data_dir / "state" / "seen.sqlite").get("last_success") is None
+
+
+def test_overview_with_a_malformed_entry_keeps_the_digest(tmp_path, monkeypatch):
+    from paperbrief.llm.core import Ledger
+    from paperbrief.models import Paper
+    from paperbrief.pipeline import ai
+
+    st = load(tmp_path)
+    p = Paper(title="A", url="u", source="s", venue="v", brief={"one_line": "x"})
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"themes": ["t"], "start_with": [{"id": "p0"}, "junk"]})
+    out = ai.overview([p], st, Ledger())
+    assert out["start_with"] == [(p, "")]

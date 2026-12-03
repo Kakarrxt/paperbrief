@@ -131,3 +131,77 @@ def test_chat_chunks_fit_and_are_never_empty():
     assert all(0 < len(p) <= 1900 and p.strip() for p in parts)
     assert "".join(parts).replace("\n", "") == text.replace("\n", "")
     assert _chunks("", 1900) == [] and _chunks("a\nb", 1900) == ["a\nb\n"]
+
+
+def test_smtp_verifies_certificates(monkeypatch):
+    import ssl
+
+    from paperbrief import deliver
+    from paperbrief.config.schema import Email
+
+    seen = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=60, context=None):
+            if port == 465:
+                seen["ssl"] = context
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def starttls(self, context=None):
+            seen["starttls"] = context
+
+        def login(self, *a):
+            pass
+
+        def send_message(self, msg):
+            pass
+
+    monkeypatch.setenv("PAPERBRIEF_SMTP_PASSWORD", "x")
+    monkeypatch.setattr(deliver.smtplib, "SMTP_SSL", FakeSMTP)
+    monkeypatch.setattr(deliver.smtplib, "SMTP", FakeSMTP)
+    deliver._smtp(Email(enabled=True, sender="a@example.com", to=["b@example.com"]), "s", "t", None)
+    deliver._smtp(
+        Email(enabled=True, smtp_preset="outlook", sender="a@example.com", to=["b@example.com"]), "s", "t", None
+    )
+    for ctx in (seen["ssl"], seen["starttls"]):
+        assert isinstance(ctx, ssl.SSLContext) and ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+
+
+def test_named_config_never_falls_back(tmp_path, monkeypatch):
+    import pytest
+
+    from paperbrief.config.loader import ConfigError, find_config
+
+    (tmp_path / "paperbrief.yaml").write_text("version: 1\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ConfigError, match="Config not found"):
+        find_config(str(tmp_path / "moved.yaml"))
+    assert find_config(None) == (tmp_path / "paperbrief.yaml").resolve()
+
+
+def test_unreadable_crontab_is_left_alone(monkeypatch):
+    import subprocess
+
+    import pytest
+
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="crontab: permission denied")
+
+    monkeypatch.setattr(schedule.subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError, match="not changed"):
+        schedule._read_crontab()
+    assert calls == [["crontab", "-l"]]
+    monkeypatch.setattr(
+        schedule.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no crontab for user"),
+    )
+    assert schedule._read_crontab() == ""

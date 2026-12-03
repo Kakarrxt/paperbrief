@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import smtplib
+import ssl
 import time
 from datetime import datetime
 from email.message import EmailMessage
@@ -43,12 +44,12 @@ def _smtp(cfg: Email, subject: str, text: str, html: str | None) -> None:
     for attempt in range(5):
         try:
             if port == 465:
-                with smtplib.SMTP_SSL(host, port, timeout=60) as s:
+                with smtplib.SMTP_SSL(host, port, timeout=60, context=ssl.create_default_context()) as s:
                     s.login(user, password)
                     s.send_message(msg)
             else:
                 with smtplib.SMTP(host, port, timeout=60) as s:
-                    s.starttls()
+                    s.starttls(context=ssl.create_default_context())
                     s.login(user, password)
                     s.send_message(msg)
             return

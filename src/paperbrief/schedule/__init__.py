@@ -146,8 +146,7 @@ def install(st: Settings) -> str:
         subprocess.run(["systemctl", "--user", "enable", "--now", "paperbrief.timer"], check=True)
         return "systemd user timer installed: paperbrief.timer (run `loginctl enable-linger $USER` to run while logged out)"
     if b == "cron":
-        current = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
-        kept = [line for line in current.splitlines() if "# paperbrief" not in line]
+        kept = [line for line in _read_crontab().splitlines() if "# paperbrief" not in line]
         subprocess.run(["crontab", "-"], input="\n".join(kept + cron_lines(st)) + "\n", text=True, check=True)
         return "cron entries installed (crontab -l to see them)"
     if b == "windows":
@@ -155,6 +154,14 @@ def install(st: Settings) -> str:
             subprocess.run(cmd, check=True)
         return "Windows scheduled task(s) created (Task Scheduler > PaperBrief)"
     return "GitHub Actions: copy templates/github-actions/paperbrief.yml into .github/workflows/ of your repo (see docs/scheduling.md)."
+
+
+def _read_crontab() -> str:
+    """The current crontab. Refuses to go on if it cannot be read, so other jobs are never overwritten."""
+    r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+    if r.returncode != 0 and "no crontab" not in r.stderr.lower():
+        raise RuntimeError(f"could not read the crontab, so it was not changed: {r.stderr.strip()}")
+    return r.stdout if r.returncode == 0 else ""
 
 
 def remove(st: Settings) -> str:
@@ -170,8 +177,7 @@ def remove(st: Settings) -> str:
             (Path.home() / ".config/systemd/user" / name).unlink(missing_ok=True)
         return "systemd timer removed"
     if b == "cron":
-        current = subprocess.run(["crontab", "-l"], capture_output=True, text=True).stdout
-        kept = [line for line in current.splitlines() if "# paperbrief" not in line]
+        kept = [line for line in _read_crontab().splitlines() if "# paperbrief" not in line]
         subprocess.run(["crontab", "-"], input="\n".join(kept) + "\n", text=True, check=True)
         return "cron entries removed"
     if b == "windows":

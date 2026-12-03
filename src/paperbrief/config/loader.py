@@ -22,12 +22,14 @@ class ConfigError(RuntimeError):
 
 
 def find_config(explicit: str | None = None) -> Path:
-    candidates = []
-    if explicit:
-        candidates.append(Path(explicit))
-    if os.environ.get("PAPERBRIEF_CONFIG"):
-        candidates.append(Path(os.environ["PAPERBRIEF_CONFIG"]))
-    candidates += [Path.cwd() / n for n in CONFIG_NAMES]
+    chosen = explicit or os.environ.get("PAPERBRIEF_CONFIG")
+    if chosen:
+        # A named config is authoritative: never fall back to another profile (a scheduled job could mail the wrong one).
+        path = Path(chosen).expanduser()
+        if not path.is_file():
+            raise ConfigError(f"Config not found: {path}")
+        return path.resolve()
+    candidates = [Path.cwd() / n for n in CONFIG_NAMES]
     xdg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "paperbrief"
     candidates += [xdg / n for n in CONFIG_NAMES]
     for c in candidates:

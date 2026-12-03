@@ -295,7 +295,11 @@ def overview(papers: list[Paper], st: Settings, ledger: Ledger) -> dict:
         return {}
     return {
         "themes": raw.get("themes", [])[:5],
-        "start_with": [(briefed[r["id"]], r["why"]) for r in raw.get("start_with", []) if r.get("id") in briefed][:3],
+        "start_with": [
+            (briefed[r["id"]], str(r.get("why", "")))
+            for r in raw.get("start_with", [])
+            if isinstance(r, dict) and r.get("id") in briefed
+        ][:3],
     }
 
 

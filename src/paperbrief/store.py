@@ -40,15 +40,25 @@ class Store:
         return self.db.execute("SELECT COUNT(DISTINCT title) FROM seen").fetchone()[0]
 
 
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 class RunLock:
-    """A lock file; a lock older than max_age_hours is treated as stale (a crashed run)."""
+    """A lock file holding the owner's PID. A lock whose process is gone, or older than max_age_hours, is stale."""
 
     def __init__(self, path: Path, max_age_hours: float = 6):
         self.path = path
         self.max_age = max_age_hours * 3600
 
     def __enter__(self):
-        if self.path.exists() and time.time() - self.path.stat().st_mtime >= self.max_age:
+        if self.path.exists() and self._stale():
             self.path.unlink(missing_ok=True)
         try:
             # O_EXCL makes check-and-create one step, so two runs started together cannot both get the lock.
@@ -59,5 +69,19 @@ class RunLock:
             f.write(str(os.getpid()))
         return self
 
+    def _stale(self) -> bool:
+        try:
+            pid = int(self.path.read_text().strip() or 0)
+        except (OSError, ValueError):
+            pid = 0
+        if pid and pid != os.getpid():
+            return not _alive(pid)
+        return time.time() - self.path.stat().st_mtime >= self.max_age
+
     def __exit__(self, *exc):
-        self.path.unlink(missing_ok=True)
+        # Remove only our own lock, never one a later run took over.
+        try:
+            if self.path.read_text().strip() == str(os.getpid()):
+                self.path.unlink()
+        except OSError:
+            pass
