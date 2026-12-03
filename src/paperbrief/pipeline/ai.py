@@ -133,7 +133,8 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
             failed += 1
             log.warning("%s failed twice (%s); these %d papers stay unscored", label, exc, len(chunk))
             continue
-        for row in answer.get("papers", []):
+        rows = answer.get("papers") if isinstance(answer, dict) else None
+        for row in rows if isinstance(rows, list) else []:
             rid = row.get("id") if isinstance(row, dict) else None
             if rid not in chunk:
                 continue
@@ -265,11 +266,14 @@ def edit_all(papers: list[Paper], st: Settings, ledger: Ledger) -> list[str]:
             log.warning("edit batch failed: %s", exc)
             continue
         required = schema["properties"]["papers"]["items"]["properties"]["brief"]["required"]
-        for row in answer.get("papers", []):
-            p, new = batch.get(row.get("id")), row.get("brief") or {}
-            if p is not None and all(k in new for k in required):
+        rows = answer.get("papers") if isinstance(answer, dict) else None
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            p, new, group = batch.get(str(row.get("id"))), row.get("brief"), row.get("group")
+            if p is not None and isinstance(new, dict) and all(k in new for k in required):
                 p.brief = new
-                p.group = row.get("group") if row.get("group") in GROUPS else p.group
+                p.group = group if isinstance(group, str) and group in GROUPS else p.group
                 edited += 1
     if edited < len(ids):
         notes.append(f"editor pass covered {edited} of {len(ids)} briefs")
@@ -314,11 +318,15 @@ def overview(papers: list[Paper], st: Settings, ledger: Ledger) -> dict:
     except Exception as exc:
         log.warning("overview failed: %s", exc)
         return {}
+    if not isinstance(raw, dict):
+        return {}
+    themes = raw.get("themes")
+    picks = raw.get("start_with")
     return {
-        "themes": raw.get("themes", [])[:5],
+        "themes": [t for t in themes if isinstance(t, str)][:5] if isinstance(themes, list) else [],
         "start_with": [
             (briefed[r["id"]], str(r.get("why", "")))
-            for r in raw.get("start_with", [])
+            for r in (picks if isinstance(picks, list) else [])
             if isinstance(r, dict) and r.get("id") in briefed
         ][:3],
     }
