@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,7 @@ MD_ESCAPE = str.maketrans(
         "`": r"\`",
         "*": r"\*",
         "_": r"\_",
+        "#": r"\#",
         "[": r"\[",
         "]": r"\]",
         "<": "&lt;",
@@ -52,6 +54,7 @@ MD_ESCAPE = str.maketrans(
         "\r": " ",
     }
 )
+LIST_START = re.compile(r"^(\s*)([-+]|\d+)([.)]?)(\s)")
 
 
 def _md_text(value):
@@ -60,7 +63,14 @@ def _md_text(value):
         return value
     if not isinstance(value, str):
         value = str(value)
-    return value.translate(MD_ESCAPE)
+    text = value.translate(MD_ESCAPE)
+    # A value can start a line in the template: keep "- x", "+ x" or "1. x" from becoming a list.
+    m = LIST_START.match(text)
+    if m and (m.group(2) in "-+" or m.group(3)):
+        mark = m.group(3) or m.group(2)
+        head = m.group(2) if m.group(3) else ""
+        return m.group(1) + head + "\\" + mark + m.group(4) + text[m.end() :]
+    return text
 
 
 def _md_url(url: str) -> Markup:

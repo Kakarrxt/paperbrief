@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import os
 import platform
 import plistlib
@@ -180,8 +181,11 @@ def _legacy_systemd(st: Settings) -> None:
 def _runs_config(command_text: str, st: Settings) -> bool:
     """True if a scheduler command runs exactly this config: the argument after --config equals its path."""
     for line in command_text.splitlines():
+        line = line.strip()
+        if line.startswith("#") or ("=" in line.split(" ", 1)[0] and not line.startswith("ExecStart=")):
+            continue  # a comment, or another systemd key
         try:
-            words = shlex.split(line.split("=", 1)[1] if line.startswith("ExecStart=") else line, posix=os.name != "nt")
+            words = shlex.split(line.removeprefix("ExecStart="), posix=os.name != "nt")
         except ValueError:
             continue
         words = [w.strip('"') for w in words]
@@ -196,11 +200,11 @@ def _legacy_windows_tasks(st: Settings) -> list[str]:
     names = {line.split('","')[0].strip('"').lstrip("\\") for line in r.stdout.splitlines() if line.strip()}
     found = []
     for name in sorted(n for n in names if re.fullmatch(r"PaperBrief \d{4}", n)):
-        detail = subprocess.run(
-            ["schtasks", "/Query", "/TN", name, "/V", "/FO", "LIST"], capture_output=True, text=True
-        )
-        run = [ln.split(":", 1)[1].strip() for ln in detail.stdout.splitlines() if ln.startswith("Task To Run:")]
-        if run and _runs_config(run[0], st):
+        # The XML form names the command the same way in every Windows language.
+        xml = subprocess.run(["schtasks", "/Query", "/TN", name, "/XML"], capture_output=True, text=True).stdout
+        parts = re.findall(r"<(?:Command|Arguments)>(.*?)</(?:Command|Arguments)>", xml, re.S)
+        command = " ".join(html.unescape(part) for part in parts)
+        if command and _runs_config(command, st):
             found.append(name)
     return found
 

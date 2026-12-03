@@ -535,6 +535,9 @@ def cmd_add(args) -> int:
     except AuthError as exc:
         print(scrub(str(exc)))
         return 2
+    if not ranked:
+        print("No paper could be scored (the AI answer was not usable); nothing was sent. Try again later.")
+        return 1
     ctx = render.context(
         ranked,
         "PaperBrief (added papers)",

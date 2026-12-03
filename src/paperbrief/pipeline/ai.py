@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -140,7 +141,7 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
                 continue
             hit = by_id[rid]
             score = row.get("score")
-            if isinstance(score, bool) or not isinstance(score, (int, float)):
+            if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score):
                 continue  # no usable score: the paper stays unscored and is held for the next run
             hit.score = max(0, min(10, int(score)))
             group = row.get("group")
@@ -184,7 +185,10 @@ def brief_all(papers: list[Paper], st: Settings, ledger: Ledger) -> None:
             if stop.is_set():
                 return
             try:
-                p.brief = ask(stage, ledger, system, _brief_prompt(p, text), schema, f"brief {p.title}")
+                answer = ask(stage, ledger, system, _brief_prompt(p, text), schema, f"brief {p.title}")
+                if not _brief_ok(answer, schema):
+                    raise ValueError("the brief does not match its schema (missing fields or wrong types)")
+                p.brief = answer
                 return
             except (AuthError, BudgetExceeded):
                 stop.set()

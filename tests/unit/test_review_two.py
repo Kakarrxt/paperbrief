@@ -196,10 +196,37 @@ def test_old_jobs_are_removed_only_when_they_run_exactly_this_config(tmp_path, m
         if cmd[:3] == ["schtasks", "/Query", "/FO"]:
             return subprocess.CompletedProcess(cmd, 0, listing, "")
         if cmd[:3] == ["schtasks", "/Query", "/TN"]:
-            return subprocess.CompletedProcess(cmd, 0, f"TaskName: {cmd[3]}\nTask To Run: {runs[cmd[3]]}\n", "")
+            command, _, args = runs[cmd[3]].partition(" ")
+            xml = f"<Exec><Command>{command}</Command><Arguments>{args.replace(chr(34), '&quot;')}</Arguments></Exec>"
+            return subprocess.CompletedProcess(cmd, 0, xml, "")
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     monkeypatch.setattr(schedule.subprocess, "run", run)
     schedule.remove(st)
     deleted = [c[-1] for c in calls if c[:2] == ["schtasks", "/Delete"]]
     assert deleted == ["PaperBrief 0700"]
+
+
+def test_commented_systemd_lines_do_not_count(tmp_path):
+    st = loader.load(str(write_config(tmp_path)))
+    assert not schedule._runs_config(f"# ExecStart=python -m paperbrief run --config {st.path}", st)
+    assert not schedule._runs_config(f"Description=run --config {st.path}", st)
+
+
+def test_markdown_values_cannot_start_a_list_or_heading():
+    from paperbrief.render import _md_text
+
+    assert _md_text("- x") == r"\- x" and _md_text("12. z") == r"12\. z" and _md_text("# H") == r"\# H"
+    assert _md_text("2026 results") == "2026 results" and _md_text(7) == "7"
+
+
+def test_non_finite_scores_and_bad_first_briefs(tmp_path, monkeypatch):
+    st = loader.load(str(write_config(tmp_path)))
+    st.config.brief.full_text = False
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [{"id": "p0", "score": float("nan")}]})
+    paper = Paper(title="Paper", url="u", source="s", venue="v")
+    assert ai.rank([paper], st, Ledger(), floor=0) == [] and paper.score == ai.UNSCORED
+    full = {k: "text" for k in ai.brief_schema(st)["required"]}
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {**full, "key_findings": 7})
+    ai.brief_all([paper], st, Ledger())
+    assert paper.brief == {}
