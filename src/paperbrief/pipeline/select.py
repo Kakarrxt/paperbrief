@@ -55,10 +55,16 @@ def score(p: Paper, it: Interests) -> None:
     p.matched = sorted(set(matched))
 
 
-def prefilter(papers: list[Paper], it: Interests) -> list[Paper]:
+def split(papers: list[Paper], it: Interests) -> tuple[list[Paper], list[Paper]]:
+    """(candidates for the AI, papers that passed the filter but did not fit under max_candidates)."""
     for p in papers:
         score(p, it)
     no_keywords = not any(t.terms for t in it.keywords.values()) and not it.authors
     keep = [p for p in papers if p.always_pass or no_keywords or p.prefilter_score >= it.min_keyword_score]
-    keep.sort(key=lambda p: (p.always_pass, p.prefilter_score), reverse=True)
-    return keep[: it.max_candidates]
+    # always_pass only lifts a feed over the keyword floor; keyword matches still rank first.
+    keep.sort(key=lambda p: (p.prefilter_score, p.always_pass), reverse=True)
+    return keep[: it.max_candidates], keep[it.max_candidates :]
+
+
+def prefilter(papers: list[Paper], it: Interests) -> list[Paper]:
+    return split(papers, it)[0]

@@ -4,7 +4,7 @@ from paperbrief import render, schedule
 from paperbrief.config import loader
 from paperbrief.config.schema import Interests, KeywordTopic
 from paperbrief.models import Paper
-from paperbrief.pipeline.select import dedupe, prefilter
+from paperbrief.pipeline.select import dedupe, prefilter, split
 from paperbrief.store import RunLock, Store
 from tests.conftest import write_config
 
@@ -110,3 +110,14 @@ def test_secrets_env_first(monkeypatch):
     assert secrets.get("MY_SECRET") == "abc12345"
     assert secrets.redact("token abc12345 here", ["MY_SECRET"]) == "token *** here"
     assert secrets.get("NOT_SET_ANYWHERE") == ""
+
+
+def test_keyword_matches_rank_before_unfiltered_journal_items():
+    it = Interests(
+        keywords={"t": KeywordTopic(weight=2, terms=["quantization"])}, min_keyword_score=2, max_candidates=2
+    )
+    journal = [P(f"Old journal paper {i}", always_pass=True) for i in range(5)]
+    matches = [P("KV cache quantization"), P("Quantization of LLMs")]
+    candidates, overflow = split(journal + matches, it)
+    assert [c.title for c in candidates] == ["KV cache quantization", "Quantization of LLMs"]
+    assert len(overflow) == 5
