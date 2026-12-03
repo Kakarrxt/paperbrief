@@ -4,7 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip install --no-cache-dir ".[api,pdf]" && useradd --create-home paperbrief
+# No [pdf] extra: PyMuPDF is AGPL-licensed, so the published image stays Apache-2.0 only. Open PDFs fall back to HTML or the abstract.
+RUN pip install --no-cache-dir ".[api]" && useradd --create-home paperbrief
 
 USER paperbrief
 WORKDIR /config
