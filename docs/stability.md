@@ -28,7 +28,7 @@ PaperBrief follows [Semantic Versioning](https://semver.org/) from 1.0.0. This p
 
 ## Pre-releases
 
-Versions such as `1.0.0rc1` are release candidates. `pip install paperbrief` skips them; `pip install --pre paperbrief` installs them. The Docker image tag `latest` always points to a final release.
+Versions such as `1.0.0rc1` are release candidates. `pip install paperbrief` skips them. To try one, name it: `pip install paperbrief==1.0.0rc1`. Avoid `pip install --pre`: it also takes pre-releases of the dependencies, which can break PaperBrief. The Docker image tag `latest` always points to a final release.
 
 ## Supported Python versions
 
