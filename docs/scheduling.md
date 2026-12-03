@@ -53,5 +53,5 @@ One weekly task per time, named `PaperBrief <id> HHMM`, running `python -m paper
 4. Edit the `cron:` line. It uses **UTC**: 07:00 at UTC+8 is `0 23 * * *` on the day before.
 
 How it behaves:
-- The workflow commits `paperbrief-data/state/seen.sqlite` back to the repository, so each paper is sent once. That daily commit also keeps the schedule alive: GitHub pauses scheduled workflows in repositories with no activity for 60 days.
+- The workflow commits the run state, `paperbrief-data/state/seen.sqlite`, back to the repository after every run, also after a failed one. It holds the papers already sent, the feed checkpoints, held papers and any digest still waiting in the outbox, so each paper is sent once and a failed channel is retried alone. That daily commit also keeps the schedule alive: GitHub pauses scheduled workflows in repositories with no activity for 60 days.
 - The CLI providers (`claude-cli`, `codex-cli`) need an interactive login, so on GitHub Actions use a `litellm` provider with an API key.
