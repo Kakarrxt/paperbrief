@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use PaperBrief in your work, please cite it as below."
+title: "PaperBrief: daily AI briefs of new research papers for any field"
+type: software
+version: 0.1.0
+date-released: 2026-12-03
+license: Apache-2.0
+repository-code: "https://github.com/Kakarrxt/paperbrief"
+authors:
+  - family-names: Gupta
+    given-names: Kanav
+    email: kanav@nus.edu.sg
+keywords:
+  - research papers
+  - literature monitoring
+  - large language models
+  - arXiv
+  - bioRxiv

@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Remove secrets, email addresses and private paths before you paste logs."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "paperbrief doctor ... / paperbrief preview ..."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines (paperbrief-data/logs/<date>.log)
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version and OS
+      placeholder: "paperbrief 0.1.0, macOS 15, Python 3.12, preset anthropic"
+    validations:
+      required: true

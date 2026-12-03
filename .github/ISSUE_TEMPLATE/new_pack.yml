@@ -1,0 +1,24 @@
+name: New source pack
+description: Propose a pack of feeds for a field
+labels: [pack]
+body:
+  - type: input
+    id: field
+    attributes:
+      label: Field
+      placeholder: "e.g. ecology, mathematics, nursing"
+    validations:
+      required: true
+  - type: textarea
+    id: feeds
+    attributes:
+      label: Journals, feeds or preprint servers (with URLs, ISSNs or DOI prefixes)
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I ran `paperbrief sources check --pack <name>` and every feed works
+        - label: The feeds are official RSS feeds or Crossref/API sources (no scraping)
