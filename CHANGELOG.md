@@ -13,6 +13,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The run lock is taken atomically, so two runs started at the same moment cannot both run.
 - Discord and Telegram messages are split without empty or oversized parts.
 
+### Changed
+- README: PyPI, Python, CI, license and download badges, a screenshot of a digest, and who PaperBrief is for.
+- Package metadata: Python 3.10-3.13 and OS classifiers, more keywords, links to the docs and releases.
+
 ## [0.1.1] - 2026-12-03
 
 ### Fixed

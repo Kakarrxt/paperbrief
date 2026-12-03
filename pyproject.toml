@@ -7,15 +7,32 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Kanav Gupta", email = "kanav@nus.edu.sg" }]
-keywords = ["research papers", "arxiv", "biorxiv", "literature", "digest", "llm", "paper recommendation", "rss"]
+keywords = [
+    "research papers", "arxiv", "biorxiv", "medrxiv", "pubmed", "literature review", "literature monitoring",
+    "paper recommendation", "research digest", "newsletter", "llm", "claude", "rss", "open science",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
+    "Intended Audience :: Education",
+    "Intended Audience :: Healthcare Industry",
+    "Natural Language :: English",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Information Analysis",
     "Topic :: Communications :: Email",
+    "Topic :: Text Processing :: Markup :: HTML",
 ]
 dependencies = [
     "beautifulsoup4>=4.12",
@@ -39,7 +56,10 @@ paperbrief = "paperbrief.cli:main"
 [project.urls]
 Homepage = "https://github.com/Kakarrxt/paperbrief"
 Issues = "https://github.com/Kakarrxt/paperbrief/issues"
+Documentation = "https://github.com/Kakarrxt/paperbrief/tree/main/docs"
+Source = "https://github.com/Kakarrxt/paperbrief"
 Changelog = "https://github.com/Kakarrxt/paperbrief/blob/main/CHANGELOG.md"
+Releases = "https://github.com/Kakarrxt/paperbrief/releases"
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -47,6 +67,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.version]
 path = "src/paperbrief/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["docs/images"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/paperbrief"]
