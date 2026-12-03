@@ -2,11 +2,10 @@
 
 **Daily AI briefs of new research papers from journals, arXiv, bioRxiv, PubMed and more, for any field.**
 
-[![PyPI](https://img.shields.io/pypi/v/paperbrief)](https://pypi.org/project/paperbrief/)
+[![PyPI](https://img.shields.io/pypi/v/paperbrief?cacheSeconds=3600)](https://pypi.org/project/paperbrief/)
 [![Python](https://img.shields.io/pypi/pyversions/paperbrief)](https://pypi.org/project/paperbrief/)
 [![CI](https://github.com/Kakarrxt/paperbrief/actions/workflows/ci.yml/badge.svg)](https://github.com/Kakarrxt/paperbrief/actions/workflows/ci.yml)
 [![License](https://img.shields.io/pypi/l/paperbrief)](LICENSE)
-[![Downloads](https://img.shields.io/pypi/dm/paperbrief)](https://pypistats.org/packages/paperbrief)
 
 PaperBrief reads the new papers in your field every morning, picks the ones worth your time, and sends you a short, plain-language brief of each. Every brief has: what they found, why it matters to *you*, the key numbers, what is new, the limits, and an idea you could borrow. It runs on your own computer or free on GitHub Actions, with the AI provider you choose.
 

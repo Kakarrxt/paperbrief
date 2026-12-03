@@ -13,7 +13,7 @@
 
 | Provider | Setup | Notes |
 |---|---|---|
-| `claude-cli` | Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and run `claude` once to log in | Uses your Claude plan, so usage counts against its limits. Runs with tools disabled. `effort` → `--effort` |
+| `claude-cli` | Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and run `claude` once to log in | Uses your Claude plan, so usage counts against its limits. If `ANTHROPIC_API_KEY` is set (also in `.env`), Claude Code uses that key and bills the API instead: leave it unset for this provider. Runs with tools disabled. `effort` → `--effort` |
 | `codex-cli` | Install the [Codex CLI](https://github.com/openai/codex) and run `codex login` | Uses your ChatGPT plan. Runs read-only, in a temporary folder, with a strict JSON schema. `effort` → `model_reasoning_effort` |
 | `litellm` | `pip install "paperbrief[api]"` and set the provider's key | Any [LiteLLM](https://docs.litellm.ai/docs/providers) model: `openai/…`, `anthropic/…`, `gemini/…`, `openrouter/…`, `azure/…`, `ollama/…`. `effort` → `reasoning_effort` (dropped where unsupported) |
 | `mock` | none | Deterministic fake answers for testing and demos |
