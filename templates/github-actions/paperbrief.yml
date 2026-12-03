@@ -2,7 +2,6 @@
 # Add secrets in Settings > Secrets and variables > Actions (only the ones your config uses).
 # The CLI providers (claude-cli, codex-cli) need an interactive login, so use a litellm provider here.
 # The workflow commits the run state (abstracts of held papers, digests waiting to be sent): keep the repository private.
-# To try a release candidate, pin it: pip install "paperbrief[api,pdf]==1.0.0rc1"
 name: PaperBrief
 
 on:
@@ -27,7 +26,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install "paperbrief[api,pdf]"
+      - run: pip install "paperbrief[api,pdf]>=1,<2"
       - name: Run the digest
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

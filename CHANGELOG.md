@@ -4,6 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
+The first stable release. It has the same code as 1.0.0rc1; see [docs/stability.md](docs/stability.md) for what 1.x keeps stable.
+
+### Fixed
+- Dependencies are capped below their next major version (`httpx<1`, `pydantic<3`, and so on). With `pip install --pre`, 1.0.0rc1 could get a development build of httpx 1.0 and fail at start.
+
+### Changed
+- Development status is Production/Stable.
+- The GitHub Actions template installs `paperbrief>=1,<2`.
+- Docker images also get the tags `1.0` and `1`.
+- The docs have a home page for GitHub Pages, and the README links to the sample digest online.
+
 ## [1.0.0rc1] - 2026-12-04
 
 Release candidate for 1.0.0. Install it with `pip install --pre paperbrief` or `pip install paperbrief==1.0.0rc1`. See [docs/stability.md](docs/stability.md) for what 1.x keeps stable.
