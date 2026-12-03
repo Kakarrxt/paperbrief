@@ -1,6 +1,6 @@
 [project]
 name = "paperbrief"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Daily AI briefs of new research papers from journals, arXiv, bioRxiv and more, for any field."
 readme = "README.md"
 license = "Apache-2.0"
@@ -44,6 +44,9 @@ Changelog = "https://github.com/Kakarrxt/paperbrief/blob/main/CHANGELOG.md"
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/paperbrief/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/paperbrief"]
