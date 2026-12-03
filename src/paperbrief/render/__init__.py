@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 
 from paperbrief.models import Paper
 
@@ -36,7 +38,24 @@ _html = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
-_md = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=False, trim_blocks=True, lstrip_blocks=True)
+MD_ESCAPE = str.maketrans({"<": "&lt;", ">": "&gt;", "[": r"\[", "]": r"\]", "\n": " ", "\r": " "})
+
+
+def _md_text(value):
+    """Feed and model text in Markdown: no HTML, no link syntax, no line that could start a heading or list."""
+    if isinstance(value, Markup) or not isinstance(value, str):
+        return value
+    return value.translate(MD_ESCAPE)
+
+
+def _md_url(url: str) -> Markup:
+    return Markup(quote(url or "", safe=":/?#=&%~+@!$,;*'"))
+
+
+_md = Environment(
+    loader=FileSystemLoader(TEMPLATES), autoescape=False, trim_blocks=True, lstrip_blocks=True, finalize=_md_text
+)
+_md.filters["url"] = _md_url
 
 
 def context(

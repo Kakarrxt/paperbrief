@@ -1,10 +1,10 @@
 {% macro entry(p) %}
 ### {{ p.num }}. {{ p.title }}
 {% if save_boxes %}
-- [ ] save — [{{ p.title }}]({{ p.link }}) · {{ p.venue }} · score {{ p.score }}
+- [ ] save — [{{ p.title }}]({{ p.link | url }}) · {{ p.venue }} · score {{ p.score }}
 {% endif %}
 
-{{ p.venue }}{% if p.date %} · {{ p.date[:10] }}{% endif %} · score {{ p.score }}/10 · {{ p.read_level }}{% if p.brief.read_advice %} · **{{ p.brief.read_advice }}**{% endif %} · [paper]({{ p.link }}){% if p.pdf_link %} · [PDF]({{ p.pdf_link }}){% endif %}
+{{ p.venue }}{% if p.date %} · {{ p.date[:10] }}{% endif %} · score {{ p.score }}/10 · {{ p.read_level }}{% if p.brief.read_advice %} · **{{ p.brief.read_advice }}**{% endif %} · [paper]({{ p.link | url }}){% if p.pdf_link %} · [PDF]({{ p.pdf_link | url }}){% endif %}
 
 {% if p.brief %}
 
@@ -56,7 +56,7 @@ tags: [paperbrief]
 {% for sec in sections %}
 ## {{ sec.name }}
 
-{% for p in sec.papers %}{{ entry(p) }}{% endfor %}
+{% for p in sec.papers %}{{ entry(p) | safe }}{% endfor %}
 {% endfor %}
 {% if notes %}
 > Notes: {{ notes | join("; ") }}

@@ -85,3 +85,70 @@ def test_windows_tasks_for_old_times_are_removed(tmp_path, monkeypatch):
     schedule.install(st)
     assert ["schtasks", "/Delete", "/F", "/TN", f"PaperBrief {jid} 0600"] in calls
     assert not any("Other task" in " ".join(c) for c in calls if "/Delete" in c)
+
+
+def test_urls_from_feed_text_cannot_reach_local_addresses():
+    for url in (
+        "http://127.0.0.1/admin",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/",
+        "file:///etc/passwd",
+        "http://10.0.0.5/x",
+    ):
+        assert not net.is_public(url), url
+    assert net.is_public("https://8.8.8.8/x") and net.is_public("https://journal.example.test/a")
+
+    def handler(request):
+        if request.url.host == "journal.example.test":
+            return httpx.Response(302, headers={"location": "http://169.254.169.254/latest/meta-data"})
+        return httpx.Response(200, text="secret")
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        try:
+            net.get_public(http, "https://journal.example.test/paper")
+        except net.NotPublic as exc:
+            assert "169.254.169.254" in str(exc)
+        else:
+            raise AssertionError("a redirect to a metadata address was followed")
+
+
+def test_keyring_values_are_scrubbed(monkeypatch):
+    import sys
+    import types
+
+    from paperbrief import secrets
+
+    monkeypatch.setitem(sys.modules, "keyring", types.SimpleNamespace(get_password=lambda s, n: "kr-very-secret-value"))
+    monkeypatch.delenv("PAPERBRIEF_NO_KEYRING")
+    assert secrets.get("LAB_WEBHOOK_HOOK") == "kr-very-secret-value"
+    assert secrets.scrub("POST https://x.test/kr-very-secret-value failed") == "POST https://x.test/*** failed"
+
+
+def test_markdown_escapes_feed_and_model_text():
+    from paperbrief import render
+
+    p = Paper(
+        title="Evil ]](javascript:x) <img src=x>\n# heading",
+        url="https://a.test/x_(1)",
+        source="s",
+        venue="v",
+        brief={"one_line": "a <b>x</b>"},
+    )
+    md = render.markdown(render.context([p], "T", {"fetched": 1, "candidates": 1, "selected": 1}, [], 1, None))
+    assert "<img" not in md and "\n# heading" not in md and r"Evil \]\]" in md
+    assert "(https://a.test/x_%281%29)" in md and "- [ ] save" in md
+
+
+def test_init_protects_env_in_an_existing_repository(tmp_path):
+    from paperbrief.cli import main
+
+    (tmp_path / ".gitignore").write_text("node_modules/", encoding="utf-8")
+    try:
+        main(["init", "--dir", str(tmp_path), "--non-interactive", "--preset", "mock", "--packs", "ml"])
+    except SystemExit as e:
+        assert e.code == 0
+    assert (tmp_path / ".gitignore").read_text(encoding="utf-8").splitlines() == [
+        "node_modules/",
+        ".env",
+        "paperbrief-data*/",
+    ]
