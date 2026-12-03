@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-03
+
+### Fixed
+- A feed whose host does not resolve fails at once. Before, it was retried for 2 minutes.
+- A run with nothing to send says why: no new papers, no keyword match, or nothing reached `selection.min_score`.
+- A scoring batch that fails twice is skipped; the other batches still count. Before, it stopped the run. If every batch fails, the run still reports the failure.
+- The run lock is taken atomically, so two runs started at the same moment cannot both run.
+- Discord and Telegram messages are split without empty or oversized parts.
+
 ## [0.1.1] - 2026-12-03
 
 ### Fixed
