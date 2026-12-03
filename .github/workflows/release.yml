@@ -23,9 +23,17 @@ jobs:
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/paperbrief/__init__.py)
           test "$GITHUB_REF_NAME" = "v$version" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no section for $version"; exit 1; }
+          grep -q "^version: $version$" CITATION.cff || { echo "CITATION.cff is not at $version"; exit 1; }
+      - name: Tests on the tagged commit
+        run: pip install -e ".[all,dev]" && pytest
       - run: pip install build twine
       - run: python -m build
       - run: twine check --strict dist/*
+      - name: The built wheel installs and runs
+        run: |
+          python -m venv /tmp/wheel && /tmp/wheel/bin/pip install dist/*.whl
+          /tmp/wheel/bin/paperbrief --version && /tmp/wheel/bin/paperbrief packs >/dev/null
       - name: List the sdist contents
         run: tar -tzf dist/*.tar.gz
       - uses: actions/upload-artifact@v7
