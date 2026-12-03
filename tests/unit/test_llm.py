@@ -92,6 +92,35 @@ def test_codex_cli_command_and_tokens(monkeypatch):
     assert "model_reasoning_effort=low" in seen["cmd"]
 
 
+def test_codex_prompt_echo_is_not_a_login_error(monkeypatch):
+    prompt = '[{"id": "p1", "abstract": "We study 401 errors and OAuth login flows."}]'
+
+    def fake_run(cmd, input, **kw):  # codex prints the prompt it got, then its own error
+        return Done(stdout="user\n" + input + "\nERROR: stream disconnected before completion", returncode=1)
+
+    monkeypatch.setattr(engines, "_bin", lambda n, e: n)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    with pytest.raises(RuntimeError) as err:
+        engines.codex_cli(Stage(provider="codex-cli", model="gpt-x"), "sys", prompt, SCHEMA)
+    assert not isinstance(err.value, AuthError)
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: Done(stderr="ERROR: 401 Unauthorized", returncode=1))
+    with pytest.raises(AuthError):
+        engines.codex_cli(Stage(provider="codex-cli", model="gpt-x"), "sys", prompt, SCHEMA)
+
+
+def test_cli_timeout_message_hides_the_prompt(monkeypatch):
+    def slow(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+
+    monkeypatch.setattr(engines, "_bin", lambda n, e: n)
+    monkeypatch.setattr(subprocess, "run", slow)
+    for call, provider in ((engines.claude_cli, "claude-cli"), (engines.codex_cli, "codex-cli")):
+        with pytest.raises(RuntimeError) as err:
+            call(Stage(provider=provider, model="m", timeout=5), "PRIVATE PROFILE TEXT", "p", SCHEMA)
+        assert "timed out after 5 s" in str(err.value) and "PRIVATE" not in str(err.value)
+        assert err.value.__cause__ is None and err.value.__suppress_context__
+
+
 def test_cli_login_error_is_auth(monkeypatch):
     monkeypatch.setattr(engines, "_bin", lambda n, e: n)
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: Done(stderr="Please log in", returncode=1))

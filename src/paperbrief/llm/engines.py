@@ -49,6 +49,14 @@ def _bin(name: str, env: str) -> str:
     return path
 
 
+def _run_cli(engine: str, cmd: list[str], prompt: str, timeout: int) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, env=child_env(engine))
+    except subprocess.TimeoutExpired:
+        # The default message holds the whole command line, which carries the system prompt with the reader profile.
+        raise RuntimeError(f"{engine} timed out after {timeout} s") from None
+
+
 def claude_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dict, int, float]:
     cmd = [
         _bin("claude", "PAPERBRIEF_CLAUDE_BIN"),
@@ -68,9 +76,7 @@ def claude_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[di
         "--json-schema",
         json.dumps(schema),
     ]
-    proc = subprocess.run(
-        cmd, input=prompt, capture_output=True, text=True, timeout=stage.timeout, env=child_env("claude")
-    )
+    proc = _run_cli("claude", cmd, prompt, stage.timeout)
     raw = proc.stdout.strip()
     if proc.returncode != 0 or not raw:
         if any(w in (raw + proc.stderr).lower() for w in AUTH_WORDS):
@@ -121,17 +127,19 @@ def codex_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dic
             "-",
         ]
         full = f"{system}\n\nDo not run commands or read files. Everything you need is below. Answer only with the JSON object.\n\n{prompt}"
-        proc = subprocess.run(
-            cmd, input=full, capture_output=True, text=True, timeout=stage.timeout, env=child_env("codex")
-        )
+        proc = _run_cli("codex", cmd, full, stage.timeout)
         logs = ANSI.sub("", proc.stdout + proc.stderr).lower()
         used = re.search(r"tokens used\s*:?\s*([\d,]+)", logs)
         tokens = int(used.group(1).replace(",", "")) if used else 0
         if proc.returncode != 0 or not out_path.exists() or not out_path.read_text(encoding="utf-8").strip():
-            if any(w in logs for w in AUTH_WORDS):
+            # codex echoes the prompt into its output; an abstract that mentions "401" or "login" must not read as
+            # a login error, so only the lines codex wrote itself are checked.
+            sent = {line.strip() for line in full.lower().splitlines() if line.strip()}
+            own = "\n".join(line for line in logs.splitlines() if line.strip() not in sent)
+            if any(w in own for w in AUTH_WORDS):
                 raise AuthError("Codex is not logged in. Run `codex login`.")
-            if "model" in logs and any(
-                w in logs for w in ("not found", "does not exist", "not supported", "unknown model")
+            if "model" in own and any(
+                w in own for w in ("not found", "does not exist", "not supported", "unknown model")
             ):
                 raise ModelNotFound(f"Codex model {stage.model} is not available")
             raise RuntimeError(f"codex exited {proc.returncode}: {(proc.stderr or proc.stdout).strip()[-400:]}")
