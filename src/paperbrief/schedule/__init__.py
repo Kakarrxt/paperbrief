@@ -161,6 +161,28 @@ def _legacy_plist_is_ours(st: Settings) -> bool:
         return False
 
 
+def _legacy_systemd(st: Settings) -> None:
+    """Remove the 0.x unit (paperbrief.timer) when it runs this config."""
+    unit_dir = Path.home() / ".config/systemd/user"
+    service = unit_dir / "paperbrief.service"
+    try:
+        ours = str(st.path) in service.read_text(encoding="utf-8")
+    except OSError:
+        return
+    if ours:
+        subprocess.run(["systemctl", "--user", "disable", "--now", "paperbrief.timer"], capture_output=True)
+        for name in ("paperbrief.service", "paperbrief.timer"):
+            (unit_dir / name).unlink(missing_ok=True)
+
+
+def _windows_tasks(st: Settings) -> list[str]:
+    """Names of this config's tasks in Task Scheduler, including ones for times no longer configured."""
+    r = subprocess.run(["schtasks", "/Query", "/FO", "CSV", "/NH"], capture_output=True, text=True)
+    prefix = f"PaperBrief {job_id(st)} "
+    names = {line.split('","')[0].strip('"').lstrip("\\") for line in r.stdout.splitlines() if line.strip()}
+    return sorted(n for n in names if n.startswith(prefix))
+
+
 def install(st: Settings) -> str:
     b = backend(st)
     if b == "launchd":
@@ -177,6 +199,7 @@ def install(st: Settings) -> str:
         subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(dest)], check=True)
         return f"launchd job installed: {dest}"
     if b == "systemd":
+        _legacy_systemd(st)
         unit_dir = Path.home() / ".config/systemd/user"
         unit_dir.mkdir(parents=True, exist_ok=True)
         service, timer = systemd_units(st)
@@ -193,6 +216,8 @@ def install(st: Settings) -> str:
         subprocess.run(["crontab", "-"], input="\n".join(kept + cron_lines(st)) + "\n", text=True, check=True)
         return "cron entries installed (crontab -l to see them)"
     if b == "windows":
+        for name in _windows_tasks(st):
+            subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)
         for cmd in windows_commands(st):
             subprocess.run(cmd, check=True)
         return f"Windows scheduled task(s) created (Task Scheduler > PaperBrief {job_id(st)})"
@@ -218,6 +243,7 @@ def remove(st: Settings) -> str:
             _launchd_path(name).unlink(missing_ok=True)
         return "launchd job removed"
     if b == "systemd":
+        _legacy_systemd(st)
         subprocess.run(["systemctl", "--user", "disable", "--now", f"{unit(st)}.timer"], capture_output=True)
         for name in (f"{unit(st)}.service", f"{unit(st)}.timer"):
             (Path.home() / ".config/systemd/user" / name).unlink(missing_ok=True)
@@ -227,9 +253,9 @@ def remove(st: Settings) -> str:
         subprocess.run(["crontab", "-"], input="\n".join(kept) + "\n", text=True, check=True)
         return "cron entries removed"
     if b == "windows":
-        for t in st.config.schedule.times:
-            for name in (f"PaperBrief {job_id(st)} {t.replace(':', '')}", f"PaperBrief {t.replace(':', '')}"):
-                subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)
+        legacy = [f"PaperBrief {t.replace(':', '')}" for t in st.config.schedule.times]
+        for name in _windows_tasks(st) + legacy:
+            subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)
         return "Windows task(s) removed"
     return "Remove the workflow file from your repo."
 
