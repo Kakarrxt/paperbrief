@@ -115,7 +115,7 @@ def test_held_papers_come_back_when_the_feed_no_longer_lists_them(tmp_path):
     for md in (tmp_path / "digests").glob("*.md"):
         md.unlink()
     assert runner.run(st, force=True) == 0
-    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    md = next((tmp_path / "digests").glob("*.md")).read_text(encoding="utf-8")
     assert all(p.title in md for p in held)
     assert store.pending() == ([], 0)
 
@@ -171,7 +171,7 @@ def test_second_digest_of_the_day_gets_its_own_files(tmp_path):
     first = deliver.write_local(st, dict(ctx))
     second = deliver.write_local(st, dict(ctx))
     assert first[0].endswith("2026-12-03.html") and second[0].endswith("2026-12-03 1700.html")
-    pages = json.loads((tmp_path / "site" / "digests.json").read_text())
+    pages = json.loads((tmp_path / "site" / "digests.json").read_text(encoding="utf-8"))
     assert [p["file"] for p in pages] == ["2026-12-03 1700.html", "2026-12-03.html"]
 
 
@@ -188,7 +188,7 @@ def test_add_waits_for_a_running_job(tmp_path, monkeypatch):
     st = load(tmp_path)
     owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "paperbrief", "run"])
     try:
-        (st.dir("state") / "run.lock").write_text(str(owner.pid))
+        (st.dir("state") / "run.lock").write_text(str(owner.pid), encoding="utf-8")
         try:
             main(["add", "--config", str(tmp_path / "paperbrief.yaml"), "a1"])
         except SystemExit as e:

@@ -98,7 +98,7 @@ def claude_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[di
 def codex_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dict, int, float]:
     with tempfile.TemporaryDirectory(prefix="paperbrief-codex-") as tmp:
         schema_path, out_path = Path(tmp) / "schema.json", Path(tmp) / "out.json"
-        schema_path.write_text(json.dumps(strict_schema(schema)))
+        schema_path.write_text(json.dumps(strict_schema(schema)), encoding="utf-8")
         cmd = [
             _bin("codex", "PAPERBRIEF_CODEX_BIN"),
             "exec",
@@ -127,7 +127,7 @@ def codex_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dic
         logs = ANSI.sub("", proc.stdout + proc.stderr).lower()
         used = re.search(r"tokens used\s*:?\s*([\d,]+)", logs)
         tokens = int(used.group(1).replace(",", "")) if used else 0
-        if proc.returncode != 0 or not out_path.exists() or not out_path.read_text().strip():
+        if proc.returncode != 0 or not out_path.exists() or not out_path.read_text(encoding="utf-8").strip():
             if any(w in logs for w in AUTH_WORDS):
                 raise AuthError("Codex is not logged in. Run `codex login`.")
             if "model" in logs and any(
@@ -135,7 +135,7 @@ def codex_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dic
             ):
                 raise ModelNotFound(f"Codex model {stage.model} is not available")
             raise RuntimeError(f"codex exited {proc.returncode}: {(proc.stderr or proc.stdout).strip()[-400:]}")
-        return extract_json(out_path.read_text()), tokens, 0.0
+        return extract_json(out_path.read_text(encoding="utf-8")), tokens, 0.0
 
 
 # LiteLLM reads these from the environment; a key stored with `paperbrief secret set` is passed explicitly.

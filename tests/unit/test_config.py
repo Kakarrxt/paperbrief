@@ -15,10 +15,11 @@ def test_preset_fills_every_stage(tmp_path):
 def test_stage_override_beats_preset(tmp_path):
     path = write_config(tmp_path, preset="anthropic")
     path.write_text(
-        path.read_text().replace(
+        path.read_text(encoding="utf-8").replace(
             "models: {preset: anthropic}",
             "models:\n  preset: anthropic\n  brief: {model: anthropic/other, effort: high}",
-        )
+        ),
+        encoding="utf-8",
     )
     st = loader.load(str(path))
     assert st.stages["brief"].model == "anthropic/other"
@@ -39,7 +40,10 @@ def test_unknown_key_is_reported(tmp_path):
 
 def test_bad_time_is_reported(tmp_path):
     path = write_config(tmp_path)
-    path.write_text(path.read_text().replace("schedule: {days:", "schedule: {times: ['7am'], days:"))
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("schedule: {days:", "schedule: {times: ['7am'], days:"),
+        encoding="utf-8",
+    )
     with pytest.raises(ConfigError, match="HH:MM"):
         loader.load(str(path))
 
@@ -64,16 +68,19 @@ def test_every_preset_is_valid():
 
 
 def test_profile_file(tmp_path):
-    (tmp_path / "profile.md").write_text("I study rocks.")
+    (tmp_path / "profile.md").write_text("I study rocks.", encoding="utf-8")
     path = write_config(tmp_path)
     path.write_text(
-        path.read_text().replace("  description: I study", "  description_file: profile.md\n  description: I study")
+        path.read_text(encoding="utf-8").replace(
+            "  description: I study", "  description_file: profile.md\n  description: I study"
+        ),
+        encoding="utf-8",
     )
     assert "rocks" in loader.load(str(path)).profile_text
 
 
 def test_env_file_is_loaded(tmp_path, monkeypatch):
-    (tmp_path / ".env").write_text("PAPERBRIEF_SMTP_PASSWORD=from-dotenv\n")
+    (tmp_path / ".env").write_text("PAPERBRIEF_SMTP_PASSWORD=from-dotenv\n", encoding="utf-8")
     loader.load(str(write_config(tmp_path)))
     import os
 

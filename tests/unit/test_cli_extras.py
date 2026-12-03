@@ -24,7 +24,7 @@ def test_demo_writes_a_sample_offline(tmp_path, capsys, monkeypatch):
     opened = []
     monkeypatch.setattr(cli, "_open", opened.append)
     assert run_cli(["demo", "--dir", str(tmp_path), "--open"]) == 0
-    page = (tmp_path / "paperbrief-demo.html").read_text()
+    page = (tmp_path / "paperbrief-demo.html").read_text(encoding="utf-8")
     assert "Start with" in page and "full text" in page
     assert opened == [tmp_path / "paperbrief-demo.html"]
     assert "real arXiv papers" in capsys.readouterr().out
@@ -34,9 +34,9 @@ def test_open_shows_the_newest_page(tmp_path, capsys, monkeypatch):
     path = write_config(tmp_path)
     assert run_cli(["open", "--config", str(path), "--print"]) == 1
     out = tmp_path / "paperbrief-data" / "out"
-    (out / "2026-12-01.html").write_text("a")
+    (out / "2026-12-01.html").write_text("a", encoding="utf-8")
     time.sleep(0.01)
-    (out / "2026-12-02.html").write_text("b")
+    (out / "2026-12-02.html").write_text("b", encoding="utf-8")
     capsys.readouterr()
     assert run_cli(["open", "--config", str(path), "--print"]) == 0
     assert capsys.readouterr().out.strip().endswith("2026-12-02.html")
@@ -59,7 +59,7 @@ def test_init_picks_a_preset_that_works_here(tmp_path, monkeypatch):
     assert cli.ready_presets() == ["codex-cli"]
     assert "the `claude` command" in cli.missing_for("claude-cli")
     assert run_cli(["init", "--dir", str(tmp_path), "--non-interactive", "--packs", "ml"]) == 0
-    assert "preset: codex-cli" in (tmp_path / "paperbrief.yaml").read_text()
+    assert "preset: codex-cli" in (tmp_path / "paperbrief.yaml").read_text(encoding="utf-8")
 
 
 def test_init_model_override_reaches_every_stage(tmp_path):
@@ -78,12 +78,12 @@ def test_init_ai_without_a_model_for_free_local_explains(tmp_path):
 def test_doctor_advice(tmp_path, monkeypatch):
     feeds = "  feeds:\n    - {name: arXiv test, type: arxiv, categories: [cs.CV]}"
     path = write_config(tmp_path, feeds=feeds)
-    text = path.read_text().replace(
+    text = path.read_text(encoding="utf-8").replace(
         "    core: {weight: 3, terms: [histopathology, tumour, CRISPR, cells, foundation model]}",
         "    core: {terms: []}",
     )
     text = text.replace("I study tumour microenvironments with AI on tissue images.", "Describe your research here.")
-    path.write_text(text.replace("models: {preset: mock}", "models: {preset: anthropic}"))
+    path.write_text(text.replace("models: {preset: mock}", "models: {preset: anthropic}"), encoding="utf-8")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     tips = cli.advice(loader.load(str(path)))
     assert any("example text" in t for t in tips)

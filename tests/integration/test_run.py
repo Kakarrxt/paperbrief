@@ -1,5 +1,8 @@
 import json
+import sys
 from datetime import date
+
+import pytest
 
 from paperbrief.cli import main
 from paperbrief.config import loader
@@ -17,10 +20,10 @@ def load(tmp_path, **kw):
 def test_full_run_with_mock_engine(tmp_path):
     st = load(tmp_path)
     assert runner.run(st, force=True) == 0
-    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    md = next((tmp_path / "digests").glob("*.md")).read_text(encoding="utf-8")
     assert "## Top picks" in md and "Mock plain summary" in md
     assert (tmp_path / "site" / "index.html").exists()
-    feed = (tmp_path / "site" / "feed.xml").read_text()
+    feed = (tmp_path / "site" / "feed.xml").read_text(encoding="utf-8")
     assert "https://example.test/" in feed
     assert (st.data_dir / "out" / f"{date.today().isoformat()}.html").exists()
     traces = list((st.data_dir / "logs" / "trace").glob("*/*.json"))
@@ -57,14 +60,14 @@ def test_failing_feed_still_delivers(tmp_path):
     )
     st = load(tmp_path, feeds=feeds)
     assert runner.run(st, force=True, since=date(2026, 11, 29)) == 0
-    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    md = next((tmp_path / "digests").glob("*.md")).read_text(encoding="utf-8")
     assert "feed failed: Bad" in md and "10.1038/s41586-099-00001-1" in md
 
 
 def test_budget_cap_still_delivers(tmp_path):
     st = load(tmp_path, extra="budget: {max_calls: 2}")
     assert runner.run(st, force=True) == 0
-    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    md = next((tmp_path / "digests").glob("*.md")).read_text(encoding="utf-8")
     assert "The AI brief failed" in md
 
 
@@ -75,13 +78,14 @@ def test_lock_blocks_overlap(tmp_path):
 
     owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "paperbrief", "run"])
     try:
-        (st.dir("state") / "run.lock").write_text(str(owner.pid))
+        (st.dir("state") / "run.lock").write_text(str(owner.pid), encoding="utf-8")
         assert runner.run(st, force=True) == 4
     finally:
         owner.kill()
         owner.wait()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no ps: a live process holds the lock until it ages")
 def test_lock_held_by_an_unrelated_process_is_replaced(tmp_path):
     import subprocess
     import sys
@@ -89,7 +93,7 @@ def test_lock_held_by_an_unrelated_process_is_replaced(tmp_path):
     st = load(tmp_path)
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
-        (st.dir("state") / "run.lock").write_text(str(other.pid))
+        (st.dir("state") / "run.lock").write_text(str(other.pid), encoding="utf-8")
         assert runner.run(st, force=True) == 0
     finally:
         other.kill()
@@ -102,7 +106,7 @@ def test_lock_of_a_dead_process_is_replaced(tmp_path):
 
     dead = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
     st = load(tmp_path)
-    (st.dir("state") / "run.lock").write_text(dead.stdout.strip())
+    (st.dir("state") / "run.lock").write_text(dead.stdout.strip(), encoding="utf-8")
     assert runner.run(st, force=True) == 0
     assert not (st.dir("state") / "run.lock").exists()
 
@@ -112,9 +116,9 @@ def test_cli_init_non_interactive_then_preview(tmp_path, capsys):
         main(["init", "--dir", str(tmp_path), "--non-interactive", "--preset", "mock", "--packs", "ml"])
     except SystemExit as e:
         assert e.code == 0
-    cfg = (tmp_path / "paperbrief.yaml").read_text()
+    cfg = (tmp_path / "paperbrief.yaml").read_text(encoding="utf-8")
     assert "preset: mock" in cfg and '["ml"]' in cfg
-    assert (tmp_path / ".env").exists() and (tmp_path / ".gitignore").read_text().startswith(".env")
+    assert (tmp_path / ".env").exists() and (tmp_path / ".gitignore").read_text(encoding="utf-8").startswith(".env")
     st = loader.load(str(tmp_path / "paperbrief.yaml"))
     assert st.stages["rank"].provider == "mock" and len(st.feeds) == 5
 
@@ -147,7 +151,7 @@ def test_add_command(tmp_path, monkeypatch):
         main(["add", "--config", str(path), "--dry-run", "a1", "a2"])
     except SystemExit as e:
         assert e.code == 0
-    page = next((tmp_path / "paperbrief-data" / "out").glob("* added preview.html")).read_text()
+    page = next((tmp_path / "paperbrief-data" / "out").glob("* added preview.html")).read_text(encoding="utf-8")
     assert "Added a1" in page and "Added a2" in page
     assert not (tmp_path / "digests").exists()
 
@@ -155,7 +159,7 @@ def test_add_command(tmp_path, monkeypatch):
 def test_site_index_keeps_history(tmp_path):
     st = load(tmp_path)
     runner.run(st, force=True)
-    items = json.loads((tmp_path / "site" / "digests.json").read_text())
+    items = json.loads((tmp_path / "site" / "digests.json").read_text(encoding="utf-8"))
     assert items[0]["file"].endswith(".html")
 
 
@@ -219,19 +223,19 @@ def test_add_keeps_the_daily_preview_and_site(tmp_path, monkeypatch):
     st = load(tmp_path)
     assert runner.run(st, force=True) == 0
     day = date.today().isoformat()
-    daily = (st.data_dir / "out" / f"{day}.html").read_text()
-    site = (tmp_path / "site" / "index.html").read_text()
+    daily = (st.data_dir / "out" / f"{day}.html").read_text(encoding="utf-8")
+    site = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
     assert run_cli(["add", "--config", str(tmp_path / "paperbrief.yaml"), "--dry-run", "a1"]) == 0
-    assert (st.data_dir / "out" / f"{day}.html").read_text() == daily
-    assert "Added a1" in (st.data_dir / "out" / f"{day} added preview.html").read_text()
-    assert (tmp_path / "site" / "index.html").read_text() == site
+    assert (st.data_dir / "out" / f"{day}.html").read_text(encoding="utf-8") == daily
+    assert "Added a1" in (st.data_dir / "out" / f"{day} added preview.html").read_text(encoding="utf-8")
+    assert (tmp_path / "site" / "index.html").read_text(encoding="utf-8") == site
 
 
 def test_quiet_day_says_why(tmp_path):
     st = load(tmp_path)
     assert runner.run(st, force=True) == 0
     assert runner.run(st, force=True) == 0
-    log_text = (st.data_dir / "logs" / f"{date.today().isoformat()}.log").read_text()
+    log_text = (st.data_dir / "logs" / f"{date.today().isoformat()}.log").read_text(encoding="utf-8")
     assert "every fetched paper was already seen" in log_text
 
 
@@ -268,11 +272,11 @@ def test_stale_lock_is_replaced(tmp_path):
     from paperbrief.store import RunLock
 
     lock = tmp_path / "run.lock"
-    lock.write_text("123")
+    lock.write_text("123", encoding="utf-8")
     old = time.time() - 7 * 3600
     os.utime(lock, (old, old))
     with RunLock(lock):
-        assert lock.read_text() == str(os.getpid())
+        assert lock.read_text(encoding="utf-8") == str(os.getpid())
     assert not lock.exists()
 
 

@@ -86,5 +86,5 @@ delivery:
 {extra}
 """
     path = tmp / "paperbrief.yaml"
-    path.write_text(cfg)
+    path.write_text(cfg, encoding="utf-8")
     return path

@@ -230,7 +230,7 @@ class RunLock:
 
     def _stale(self) -> bool:
         try:
-            pid = int(self.path.read_text().strip() or 0)
+            pid = int(self.path.read_text(encoding="utf-8").strip() or 0)
         except (OSError, ValueError):
             pid = 0
         if pid and pid != os.getpid():
@@ -242,7 +242,7 @@ class RunLock:
     def __exit__(self, *exc):
         # Remove only our own lock, never one a later run took over.
         try:
-            if self.path.read_text().strip() == str(os.getpid()):
+            if self.path.read_text(encoding="utf-8").strip() == str(os.getpid()):
                 self.path.unlink()
         except OSError:
             pass

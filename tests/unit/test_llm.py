@@ -32,7 +32,7 @@ def test_fallback_model_is_used(monkeypatch, tmp_path):
     )
     assert "one_line" in out
     traces = sorted(tmp_path.glob("*.json"))
-    assert len(traces) == 2 and json.loads(traces[0].read_text())["error"]
+    assert len(traces) == 2 and json.loads(traces[0].read_text(encoding="utf-8"))["error"]
 
 
 def test_budget_stops_calls():

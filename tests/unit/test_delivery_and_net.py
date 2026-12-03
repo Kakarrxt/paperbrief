@@ -219,7 +219,7 @@ def test_traces_hold_metadata_unless_asked(tmp_path):
     for content in (False, True):
         folder = tmp_path / str(content)
         Ledger(None, folder, content=content).trace("rank", Stage(), "SYSTEM", "PROFILE TEXT", {"a": 1}, "", 1.0, 5)
-        record = json.loads(next(folder.glob("*.json")).read_text())
+        record = json.loads(next(folder.glob("*.json")).read_text(encoding="utf-8"))
         assert ("user_prompt" in record) is content and record["tokens"] == 5
 
 

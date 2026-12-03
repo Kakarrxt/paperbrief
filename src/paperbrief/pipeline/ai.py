@@ -50,7 +50,7 @@ LENGTH_HINT = {
 
 def prompt_file(st: Settings, name: str) -> str:
     override = st.path.parent / "prompts" / name
-    return (override if override.is_file() else PROMPTS / name).read_text()
+    return (override if override.is_file() else PROMPTS / name).read_text(encoding="utf-8")
 
 
 def _fill(text: str, st: Settings, **extra: str) -> str:

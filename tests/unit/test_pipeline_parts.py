@@ -177,7 +177,7 @@ def test_named_config_never_falls_back(tmp_path, monkeypatch):
 
     from paperbrief.config.loader import ConfigError, find_config
 
-    (tmp_path / "paperbrief.yaml").write_text("version: 1\n")
+    (tmp_path / "paperbrief.yaml").write_text("version: 1\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ConfigError, match="Config not found"):
         find_config(str(tmp_path / "moved.yaml"))

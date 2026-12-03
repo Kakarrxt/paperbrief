@@ -42,7 +42,7 @@ def find_config(explicit: str | None = None) -> Path:
 def load_env_file(path: Path) -> None:
     if not path.is_file():
         return
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -52,7 +52,7 @@ def load_env_file(path: Path) -> None:
 
 
 def list_packs() -> dict[str, dict]:
-    return {p.stem: yaml.safe_load(p.read_text()) for p in sorted(PACK_DIR.glob("*.yaml"))}
+    return {p.stem: yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted(PACK_DIR.glob("*.yaml"))}
 
 
 @dataclass
@@ -153,7 +153,7 @@ def load(explicit: str | None = None) -> Settings:
     path = find_config(explicit)
     load_env_file(path.parent / ".env")
     try:
-        raw = yaml.load(path.read_text(), Loader=_UniqueKeyLoader) or {}  # noqa: S506 (safe loader subclass)
+        raw = yaml.load(path.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader) or {}  # noqa: S506 (safe loader subclass)
         cfg = Config(**_drop_empty(raw))
     except ValidationError as e:
         lines = [f"  {'.'.join(str(x) for x in err['loc'])}: {err['msg']}" for err in e.errors()]
@@ -166,7 +166,7 @@ def load(explicit: str | None = None) -> Settings:
         pf = (path.parent / cfg.profile.description_file).expanduser()
         if not pf.is_file():
             raise ConfigError(f"profile.description_file not found: {pf}")
-        profile = (profile + "\n\n" + pf.read_text()).strip()
+        profile = (profile + "\n\n" + pf.read_text(encoding="utf-8")).strip()
 
     stages = _stages(cfg)
     warnings = []

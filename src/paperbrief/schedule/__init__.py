@@ -180,8 +180,8 @@ def install(st: Settings) -> str:
         unit_dir = Path.home() / ".config/systemd/user"
         unit_dir.mkdir(parents=True, exist_ok=True)
         service, timer = systemd_units(st)
-        (unit_dir / f"{unit(st)}.service").write_text(service)
-        (unit_dir / f"{unit(st)}.timer").write_text(timer)
+        (unit_dir / f"{unit(st)}.service").write_text(service, encoding="utf-8")
+        (unit_dir / f"{unit(st)}.timer").write_text(timer, encoding="utf-8")
         subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
         subprocess.run(["systemctl", "--user", "enable", "--now", f"{unit(st)}.timer"], check=True)
         return (

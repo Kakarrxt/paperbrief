@@ -108,7 +108,7 @@ class Ledger:
         if self.content:
             # Prompts hold the profile and paper text; written only when storage.trace_content is true.
             record.update({"answer": answer, "system_prompt": system, "user_prompt": prompt})
-        (self.trace_dir / name).write_text(json.dumps(record, indent=2, ensure_ascii=False))
+        (self.trace_dir / name).write_text(json.dumps(record, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def extract_json(text: str) -> dict:

@@ -69,19 +69,22 @@ def _write_config(target: Path, values: dict, profile: str, force: bool) -> None
         raise SystemExit(f"{cfg_path} exists. Use --force to overwrite, or edit it by hand.")
     target.mkdir(parents=True, exist_ok=True)
     env = Environment(loader=FileSystemLoader(Path(loader.__file__).parent), trim_blocks=True, lstrip_blocks=True)
-    cfg_path.write_text(env.get_template("template.yaml.j2").render(**values))
+    cfg_path.write_text(env.get_template("template.yaml.j2").render(**values), encoding="utf-8")
     if not (target / "profile.md").exists() or force:
-        (target / "profile.md").write_text(profile.strip() + "\n")
+        (target / "profile.md").write_text(profile.strip() + "\n", encoding="utf-8")
     env_file = target / ".env"
     if not env_file.exists():
         example = Path(__file__).resolve().parent / "data" / "env.example"
         env_file.write_text(
-            example.read_text() if example.exists() else "# Put secrets here (never commit this file)\n"
+            example.read_text(encoding="utf-8")
+            if example.exists()
+            else "# Put secrets here (never commit this file)\n",
+            encoding="utf-8",
         )
         env_file.chmod(0o600)
     gi = target / ".gitignore"
     if not gi.exists():
-        gi.write_text(".env\npaperbrief-data/\n")
+        gi.write_text(".env\npaperbrief-data/\n", encoding="utf-8")
     print(f"\nWrote {cfg_path}, profile.md, .env and .gitignore in {target}")
 
 
