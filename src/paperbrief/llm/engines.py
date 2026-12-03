@@ -19,6 +19,29 @@ from paperbrief.llm.core import AUTH_WORDS, AuthError, ModelNotFound, extract_js
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
+# What the CLI engines get from our environment. Everything else (mail passwords, webhook URLs, other
+# providers' keys) stays out of the child process. PAPERBRIEF_PASS_ENV adds names, comma-separated.
+BASE_ENV = {
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TZ", "TMPDIR", "TMP", "TEMP",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "NODE_OPTIONS",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+    "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "WINDIR", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+    "PROGRAMFILES", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME",
+}  # fmt: skip
+BASE_PREFIXES = ("LC_", "XDG_")
+ENGINE_PREFIXES = {
+    "claude": ("ANTHROPIC_", "CLAUDE_", "AWS_", "GOOGLE_", "CLOUD_ML_", "VERTEX_"),
+    "codex": ("OPENAI_", "CODEX_", "AZURE_OPENAI_"),
+}
+
+
+def child_env(engine: str, environ: dict[str, str] | None = None) -> dict[str, str]:
+    src = dict(os.environ if environ is None else environ)
+    extra = {n.strip() for n in src.get("PAPERBRIEF_PASS_ENV", "").split(",") if n.strip()}
+    keep = BASE_PREFIXES + ENGINE_PREFIXES.get(engine, ())
+    return {k: v for k, v in src.items() if k in BASE_ENV or k in extra or k.startswith(keep)}
+
+
 def _bin(name: str, env: str) -> str:
     path = os.environ.get(env) or shutil.which(name)
     if not path:
@@ -45,7 +68,9 @@ def claude_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[di
         "--json-schema",
         json.dumps(schema),
     ]
-    proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=stage.timeout)
+    proc = subprocess.run(
+        cmd, input=prompt, capture_output=True, text=True, timeout=stage.timeout, env=child_env("claude")
+    )
     raw = proc.stdout.strip()
     if proc.returncode != 0 or not raw:
         if any(w in (raw + proc.stderr).lower() for w in AUTH_WORDS):
@@ -96,7 +121,9 @@ def codex_cli(stage: Stage, system: str, prompt: str, schema: dict) -> tuple[dic
             "-",
         ]
         full = f"{system}\n\nDo not run commands or read files. Everything you need is below. Answer only with the JSON object.\n\n{prompt}"
-        proc = subprocess.run(cmd, input=full, capture_output=True, text=True, timeout=stage.timeout)
+        proc = subprocess.run(
+            cmd, input=full, capture_output=True, text=True, timeout=stage.timeout, env=child_env("codex")
+        )
         logs = ANSI.sub("", proc.stdout + proc.stderr).lower()
         used = re.search(r"tokens used\s*:?\s*([\d,]+)", logs)
         tokens = int(used.group(1).replace(",", "")) if used else 0
