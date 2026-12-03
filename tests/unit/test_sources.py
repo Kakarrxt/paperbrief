@@ -1,10 +1,13 @@
-from datetime import date, timedelta
+import time
+from datetime import date
 
 from paperbrief import net
 from paperbrief.config.schema import Feed
 from paperbrief.sources import fetch_all, fetch_one
+from paperbrief.sources.feeds import _entry_day
 
-SINCE = date.today() - timedelta(days=1)
+# Fixed, so the fixtures (dated 2026-11-30) never fall out of the window.
+SINCE = date(2026, 11, 29)
 
 
 def one(**kw):
@@ -63,3 +66,27 @@ def test_broken_feed_is_isolated():
     ]
     papers, errors = fetch_all(feeds, SINCE)
     assert len(papers) == 1 and errors == ["bad: HTTPStatusError"]
+
+
+def test_rss_entry_day_needs_a_day():
+    parsed = time.strptime("2026-01-01", "%Y-%m-%d")
+    assert _entry_day(
+        {"published": "Wed, 03 Dec 2026 10:00:00 GMT", "published_parsed": time.strptime("2026-12-03", "%Y-%m-%d")}
+    ) == date(2026, 12, 3)
+    assert _entry_day(
+        {"updated": "2026-11-30T08:00:00Z", "updated_parsed": time.strptime("2026-11-30", "%Y-%m-%d")}
+    ) == date(2026, 11, 30)
+    assert _entry_day({"published": "2026", "published_parsed": parsed}) is None
+    assert _entry_day({"published": "Dec 2026", "published_parsed": parsed}) is None
+    assert _entry_day({}) is None
+
+
+def test_rss_drops_entries_before_since():
+    assert one(name="X", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"]) != []
+    with net.client() as http:
+        late = fetch_one(
+            Feed(name="X", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"]),
+            http,
+            date(2026, 12, 1),
+        )
+    assert late == []

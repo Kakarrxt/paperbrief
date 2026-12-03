@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 import feedparser
@@ -12,6 +13,19 @@ from paperbrief.config.schema import Feed
 from paperbrief.models import ARXIV_ID, Paper
 from paperbrief.sources.common import authors_from, doi_from, nature_doi, text
 
+DAY_PRECISION = re.compile(
+    r"\d{4}-\d{2}-\d{2}|\b\d{1,2}\s+[A-Za-z]{3,9}\.?\s+\d{4}|[A-Za-z]{3,9}\.?\s+\d{1,2},\s*\d{4}"
+)
+
+
+def _entry_day(e) -> date | None:
+    """The entry's date, only when the feed gives a day. Year-only or month-only dates (JMLR: "2026") give None."""
+    raw = e.get("published") or e.get("updated") or ""
+    parsed = e.get("published_parsed") or e.get("updated_parsed")
+    if not parsed or not DAY_PRECISION.search(raw):
+        return None
+    return date(*parsed[:3])
+
 
 def rss(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     parsed = feedparser.parse(net.get(http, feed.url or "").content)
@@ -19,6 +33,9 @@ def rss(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     for e in parsed.entries:
         link = e.get("link", "")
         if any(s in link for s in feed.skip_url_contains):
+            continue
+        day = _entry_day(e)
+        if day is not None and day < since:
             continue
         doi = doi_from(e.get("prism_doi", ""), e.get("dc_identifier", ""), e.get("id", ""), link) or nature_doi(link)
         out.append(
