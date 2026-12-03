@@ -138,7 +138,7 @@ Hard caps per run: `max_calls`, `max_tokens`, `max_usd` (`0` = no cap; `max_usd`
 | `network.wait_minutes` | `180` | How long to wait for the network after wake-up |
 | `network.timeout` | `60` | HTTP timeout in seconds |
 | `storage.data_dir` | `paperbrief-data` | Seen-store, logs, traces and previews (relative to the config) |
-| `storage.trace_keep_days` | `14` | |
+| `storage.trace_keep_days` | `14` | Days to keep AI traces (prompts include paper text); `0` keeps none |
 
 ## Prompts
 

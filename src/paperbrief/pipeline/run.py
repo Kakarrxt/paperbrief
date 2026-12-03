@@ -43,6 +43,8 @@ def ledger_for(st: Settings) -> Ledger:
     for old in root.glob("*"):
         if old.is_dir() and old.stat().st_mtime < cutoff:
             shutil.rmtree(old, ignore_errors=True)
+    if st.config.storage.trace_keep_days <= 0:
+        return Ledger(st.config.budget, None)
     return Ledger(st.config.budget, root / f"{datetime.now():%Y-%m-%d %H%M%S}")
 
 
@@ -94,7 +96,8 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         default = today - timedelta(days=7 if st.config.schedule.frequency == "weekly" else 2)
         since = date.fromisoformat(last) if (last and st.config.schedule.catch_up) else default
     ledger = ledger_for(st)
-    log.info("trace of every AI call: %s", ledger.trace_dir)
+    if ledger.trace_dir:
+        log.info("trace of every AI call: %s", ledger.trace_dir)
     stage = "fetch"
     try:
         raw, errors = sources.fetch_all(st.feeds, since, st.config.network.timeout)

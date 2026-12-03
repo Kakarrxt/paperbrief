@@ -340,3 +340,10 @@ def test_litellm_uses_a_keyring_key(monkeypatch):
     monkeypatch.setattr(engines.secrets, "get", lambda name: "kr-key" if name == "ANTHROPIC_API_KEY" else "")
     engines.litellm_call(Stage(provider="litellm", model="anthropic/claude-x"), "s", "p", {"type": "object"})
     assert sent["api_key"] == "kr-key"
+
+
+def test_trace_keep_days_zero_writes_no_traces(tmp_path):
+    st = load(tmp_path)
+    st.config.storage.trace_keep_days = 0
+    assert runner.run(st, force=True) == 0
+    assert not list((st.data_dir / "logs" / "trace").glob("*/*.json"))
