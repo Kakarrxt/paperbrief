@@ -32,9 +32,12 @@ class FetchFailed(RuntimeError):
 
 
 def open_store(st: Settings) -> Store:
-    """The run state of this config. Outbox rows carry the config's id, so configs sharing a folder stay apart."""
+    """The run state of this config. The first config to use a state folder is recorded as its owner."""
     config_id = hashlib.sha1(str(st.path.resolve()).encode()).hexdigest()[:12]
-    return Store(st.dir("state") / "seen.sqlite", config_id)
+    store = Store(st.dir("state") / "seen.sqlite", config_id)
+    if not store.get("owner"):
+        store.set("owner", st.path.name)
+    return store
 
 
 class Detail(logging.Filter):
@@ -141,7 +144,7 @@ def run(st: Settings, dry_run: bool = False, force: bool = False, since: date | 
 
 def _drain(st: Settings) -> int:
     """On a day off, still send digests waiting in the outbox (a weekly schedule would otherwise wait a week)."""
-    if not open_store(st).outbox()[0]:
+    if not open_store(st).has_outbox():
         return 0
     try:
         with RunLock(st.dir("state") / "run.lock"):
@@ -195,6 +198,7 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     if ledger.trace_dir:
         log.info("trace of every AI call: %s", ledger.trace_dir, extra=DETAIL)
     stage = "fetch"
+    outage = ""
     new: list[Paper] = []
     to_hold: list[Paper] = []
     try:
@@ -203,7 +207,10 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
             log.info("%d held papers were dropped after %d days or %d runs", expired, PENDING_DAYS, PENDING_TRIES)
         raw, errors, capped = sources.fetch_all(st.feeds, starts, st.config.network.timeout)
         if st.feeds and len(errors) == len(st.feeds):
-            raise FetchFailed("every feed failed: " + "; ".join(f"{k}: {v}" for k, v in errors.items()), errors)
+            if not held_back:
+                raise FetchFailed("every feed failed: " + "; ".join(f"{k}: {v}" for k, v in errors.items()), errors)
+            log.error("every feed failed; going on with %d papers held from earlier runs", len(held_back))
+            outage = "every feed failed: " + "; ".join(f"{k}: {v}" for k, v in errors.items())
         new = [p for p in select.dedupe(raw + held_back) if not store.is_seen(p)]
         if held_back and not dry_run:
             store.mark_seen([p for p in held_back if store.is_seen(p)])  # clears pending rows seen another way
@@ -262,7 +269,9 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
             # papers become seen with the outbox entry, in one transaction.
             chosen = {id(p) for p in selected}
             store.mark_seen([p for p in new if id(p) not in held and id(p) not in chosen])
-            store.hold([p for p in new if id(p) in held])
+            # Selected papers are held too until the outbox entry marks them seen, so a crash before that point
+            # cannot lose a paper whose feed checkpoint has already moved.
+            store.hold([p for p in new if id(p) in held or id(p) in chosen])
             store.record_feeds([f.name for f in st.feeds if f.name not in errors], errors, [f.name for f in st.feeds])
             to_hold = list(selected)
         if not selected and not st.config.delivery.send_empty:
@@ -291,9 +300,13 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
                 failed_delivery += errs
             last_html = Path(done[0].split(":", 1)[1])
             log.info("delivered: %s", ", ".join(done))
+        if outage and not dry_run:
+            deliver.notify_failure(st, "PaperBrief could not fetch any feed", outage)
         if failed_delivery:
             log.error("not delivered: %s; the next run sends it again", "; ".join(failed_delivery))
             deliver.notify_failure(st, "PaperBrief could not deliver", "\n".join(failed_delivery))
+            return 1
+        if outage:
             return 1
         if not dry_run:
             store.set("last_success", today.isoformat())

@@ -56,6 +56,11 @@ class Store:
 
     def __init__(self, path: Path, config_id: str = ""):
         self.db = sqlite3.connect(path, timeout=30)
+        cols = [r[1] for r in self.db.execute("PRAGMA table_info(outbox)")]
+        if cols and "keys" not in cols:
+            # An outbox from an unreleased development build: keep it aside instead of failing to open.
+            with self.db:
+                self.db.execute("ALTER TABLE outbox RENAME TO outbox_dev_old")
         self.db.executescript(SCHEMA)
         self.config_id = config_id
 
@@ -228,25 +233,26 @@ class Store:
         with self.db:
             self.db.execute("UPDATE outbox SET last_error = ? WHERE id = ?", (error, box))
 
-    def outbox(self) -> tuple[list[Queued], list[str]]:
-        """This config's digests with channels still to send, and the ids of those dropped after OUTBOX_DAYS.
+    def has_outbox(self) -> bool:
+        return self.db.execute("SELECT 1 FROM outbox LIMIT 1").fetchone() is not None
 
-        A dropped digest's papers are released from `seen`, so a source that still lists them can offer them again.
+    def outbox(self) -> tuple[list[Queued], list[Queued]]:
+        """Digests with channels still to send, and those dropped after OUTBOX_DAYS.
+
+        A dropped digest's papers stay seen: some channels may have had it, and sending them again would be worse.
+        The caller saves the dropped digest as a file, so nothing is lost silently.
         """
         cutoff = (date.today() - timedelta(days=OUTBOX_DAYS)).isoformat()
-        mine = "config = ?"
+        cols = "id, payload, todo, dest, parts"
+
+        def rows(where: str) -> list[Queued]:
+            found = self.db.execute(f"SELECT {cols} FROM outbox WHERE {where} ORDER BY id", (cutoff,)).fetchall()
+            return [Queued(r[0], json.loads(r[1]), json.loads(r[2]), json.loads(r[3]), json.loads(r[4])) for r in found]
+
         with self.db:
-            old = self.db.execute(
-                f"SELECT id, keys FROM outbox WHERE {mine} AND created < ?", (self.config_id, cutoff)
-            ).fetchall()
-            for box, keys in old:
-                self.db.executemany("DELETE FROM seen WHERE key = ?", [(k,) for k in json.loads(keys or "[]")])
-                self.db.execute("DELETE FROM outbox WHERE id = ?", (box,))
-        rows = self.db.execute(
-            f"SELECT id, payload, todo, dest, parts FROM outbox WHERE {mine} ORDER BY id", (self.config_id,)
-        ).fetchall()
-        queued = [Queued(r[0], json.loads(r[1]), json.loads(r[2]), json.loads(r[3]), json.loads(r[4])) for r in rows]
-        return queued, [box for box, _ in old]
+            old = rows("created < ?")
+            self.db.execute("DELETE FROM outbox WHERE created < ?", (cutoff,))
+        return rows("created >= ?"), old
 
 
 def _lock(f) -> None:
@@ -285,9 +291,12 @@ class RunLock:
         f = open(self.path, "a+", encoding="utf-8")  # noqa: SIM115 (held open while the lock is held)
         try:
             _lock(f)
-        except OSError:
+        except (BlockingIOError, PermissionError):
             f.close()
             raise RuntimeError(f"another run holds {self.path}; it is released when that run ends") from None
+        except OSError as exc:
+            f.close()
+            raise RuntimeError(f"could not lock {self.path}: {exc}") from None
         f.seek(0)
         f.truncate()
         f.write(str(os.getpid()))

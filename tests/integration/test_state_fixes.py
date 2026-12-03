@@ -89,26 +89,44 @@ def test_a_retry_never_goes_to_a_new_destination(tmp_path, monkeypatch):
     assert sent == [] and posts == [] and store.outbox()[0] == []
 
 
-def test_another_config_in_the_folder_does_not_drain_this_queue(tmp_path, monkeypatch):
-    st = load(tmp_path)
-    store = runner.open_store(st)
-    store.outbox_add({"chat": "c"}, {"slack": "x"}, [])
-    other = type(store)(st.dir("state") / "seen.sqlite", "another-config")
-    assert other.outbox() == ([], [])
-    assert len(store.outbox()[0]) == 1
-
-
-def test_named_configs_get_their_own_state_copied_once(tmp_path):
+def test_each_config_file_owns_its_state_folder(tmp_path):
     path = write_config(tmp_path)
     st = loader.load(str(path))
     runner.open_store(st).set("last_success", "2026-11-30")
     lab = tmp_path / "lab.yaml"
     lab.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     st2 = loader.load(str(lab))
-    assert st2.data_dir == tmp_path / "paperbrief-data-lab"
-    assert any("copied" in w for w in st2.warnings)
-    assert runner.open_store(st2).get("last_success") == "2026-11-30"
-    assert not any("copied" in w for w in loader.load(str(lab)).warnings)
+    assert st2.data_dir == tmp_path / "paperbrief-data-lab.yaml"
+    assert runner.open_store(st2).get("last_success") is None  # a new profile starts empty: nothing copied
+    moved = tmp_path / "moved"
+    (tmp_path).rename(tmp_path.parent / (tmp_path.name + "-x"))
+    moved = tmp_path.parent / (tmp_path.name + "-x")
+    assert loader.load(str(moved / "paperbrief.yaml")).data_dir == moved / "paperbrief-data"
+
+
+def test_a_0_x_state_folder_is_claimed_by_the_first_config(tmp_path):
+    path = write_config(tmp_path)
+    lab = tmp_path / "lab.yaml"
+    lab.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    path.unlink()
+    shared = tmp_path / "paperbrief-data" / "state"
+    shared.mkdir(parents=True)
+    old_db(shared / "seen.sqlite", "2026-11-30")
+    st = loader.load(str(lab))
+    assert st.data_dir == tmp_path / "paperbrief-data"
+    assert runner.open_store(st).get("owner") == "lab.yaml"
+
+
+def test_an_outbox_from_a_development_build_is_set_aside(tmp_path):
+    st = load(tmp_path)
+    db = sqlite3.connect(st.dir("state") / "seen.sqlite")
+    db.execute("CREATE TABLE outbox (id TEXT PRIMARY KEY, created TEXT, payload TEXT, todo TEXT, last_error TEXT)")
+    db.execute("INSERT INTO outbox VALUES ('x', '2026-12-03', '{}', '[\"slack\"]', NULL)")
+    db.commit()
+    db.close()
+    store = runner.open_store(st)
+    assert store.outbox() == ([], [])
+    assert store.db.execute("SELECT COUNT(*) FROM outbox_dev_old").fetchone()[0] == 1
 
 
 def test_local_only_digest_is_not_queued(tmp_path):
@@ -190,17 +208,75 @@ def test_weekly_schedule_sends_waiting_digests_on_a_day_off(tmp_path, monkeypatc
     assert runner.run(st) == 0 and len(posts) == 1
 
 
-def test_an_expired_digest_fails_the_run_and_frees_its_papers(tmp_path, monkeypatch):
+def test_an_expired_digest_is_saved_and_its_papers_stay_seen(tmp_path, monkeypatch):
     st = load(tmp_path)
     chat_on(st, monkeypatch)
     store = runner.open_store(st)
     p = Paper(title="A paper that was never delivered", url="u", source="s", venue="v", doi="10.1/lost")
-    store.outbox_add({"chat": "c"}, {"slack": "x"}, [p])
+    store.outbox_add({"chat": "c", "html": "<p>the digest</p>"}, {"slack": "x"}, [p])
     store.db.execute("UPDATE outbox SET created = ?", ((date.today() - timedelta(days=11)).isoformat(),))
     store.db.commit()
-    assert store.is_seen(p)
+    st.config.schedule.days = []
+    assert runner.run(st) == 1  # a day off still reports the dropped digest
+    saved = list((st.data_dir / "out").glob("* undelivered.html"))
+    assert saved and saved[0].read_text(encoding="utf-8") == "<p>the digest</p>" and store.is_seen(p)
+
+
+def test_a_missing_secret_keeps_the_digest_queued(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    chat_on(st, monkeypatch)
+    store = runner.open_store(st)
+    store.outbox_add({"chat": "c"}, {"slack": deliver.destination(st, "slack")}, [])
+    monkeypatch.delenv("SLACK_WEBHOOK_URL")
     sent, errors = deliver.retry_outbox(st, store)
-    assert errors and "dropped" in errors[0] and not store.is_seen(p)
+    assert sent == [] and "missing secret SLACK_WEBHOOK_URL" in errors[0] and len(store.outbox()[0]) == 1
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example.test/a")
+    posts = []
+    monkeypatch.setattr(deliver, "_post", lambda url, body: posts.append(url))
+    assert deliver.retry_outbox(st, store)[1] == []
+    assert posts == ["https://hooks.example.test/a"] and store.outbox() == ([], [])
+
+
+def test_a_digest_queued_without_a_secret_goes_to_the_one_set_later(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    st.config.delivery.slack.enabled = True
+    store = runner.open_store(st)
+    store.outbox_add({"chat": "c"}, {"slack": ""}, [])
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example.test/new")
+    posts = []
+    monkeypatch.setattr(deliver, "_post", lambda url, body: posts.append(url))
+    deliver.retry_outbox(st, store)
+    assert posts == ["https://hooks.example.test/new"] and store.outbox() == ([], [])
+
+
+def test_selected_papers_survive_a_crash_before_the_outbox(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    real, crashes = deliver.write_local, []
+
+    def crash_once(*a, **k):
+        if not crashes:
+            crashes.append(1)
+            raise KeyboardInterrupt
+        return real(*a, **k)
+
+    monkeypatch.setattr(deliver, "write_local", crash_once)
+    with pytest.raises(KeyboardInterrupt):
+        runner.run(st, force=True)
+    store = runner.open_store(st)
+    held, _ = store.pending()
+    assert store.feed_since("Example RSS") == date.today() and len(held) >= 6
+    st.feeds = []
+    assert runner.run(st, force=True) == 0
+    assert store.pending() == ([], 0) and any((tmp_path / "digests").glob("*.md"))
+
+
+def test_outage_still_sends_held_papers(tmp_path, monkeypatch):
+    st = load(tmp_path, feeds="  feeds:\n" + BAD)
+    store = runner.open_store(st)
+    store.hold([Paper(title="A held paper about tumour cells", url="https://x.test/h", source="s", venue="v")])
+    assert runner.run(st, force=True) == 1
+    md = next((tmp_path / "digests").glob("*.md")).read_text(encoding="utf-8")
+    assert "A held paper about tumour cells" in md and store.feed_streak("Bad")[0] == 1
 
 
 def test_a_crash_while_sending_loses_no_held_paper(tmp_path, monkeypatch):

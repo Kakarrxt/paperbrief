@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-import shutil
+import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,6 +38,35 @@ def find_config(explicit: str | None = None) -> Path:
             return c.expanduser().resolve()
     tried = "\n  ".join(str(c) for c in candidates)
     raise ConfigError(f"No config found. Run `paperbrief init`, or pass --config. Looked in:\n  {tried}")
+
+
+def state_owner(db: Path) -> str | None:
+    """The config file name recorded in a state file; '' if it records none (0.x or never claimed), None if absent."""
+    if not db.is_file():
+        return None
+    try:
+        con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)
+        try:
+            row = con.execute("SELECT value FROM meta WHERE name = 'owner'").fetchone()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return ""
+    return row[0] if row else ""
+
+
+def default_data_dir(path: Path) -> Path:
+    """paperbrief-data/ next to the config, unless another config file there already owns it.
+
+    The first config to run claims the folder (an upgrade from 0.x keeps its history). Any other config gets its
+    own paperbrief-data-<file name>/, so two profiles never share seen papers, held papers or queued digests.
+    The owner is the file name, not the full path, so moving the folder keeps the link.
+    """
+    shared = path.parent / "paperbrief-data"
+    owner = state_owner(shared / "state" / "seen.sqlite")
+    if owner == path.name or owner == "" or (owner is None and path.name in CONFIG_NAMES):
+        return shared
+    return path.parent / f"paperbrief-data-{path.name}"
 
 
 def load_env_file(path: Path) -> None:
@@ -185,20 +214,8 @@ def load(explicit: str | None = None) -> Settings:
     if not profile.strip():
         warnings.append("profile is empty: briefs cannot say why a paper matters to you.")
     feeds, feed_warn = _feeds(cfg)
-    default_name = path.name in CONFIG_NAMES
-    if cfg.storage.data_dir:
-        data_dir = Path(cfg.storage.data_dir).expanduser()
-    else:
-        # Configs in one folder each get their own state, so they cannot suppress or send each other's papers.
-        data_dir = path.parent / ("paperbrief-data" if default_name else f"paperbrief-data-{path.stem}")
+    data_dir = Path(cfg.storage.data_dir).expanduser() if cfg.storage.data_dir else default_data_dir(path)
     if not data_dir.is_absolute():
         data_dir = path.parent / data_dir
-    shared = path.parent / "paperbrief-data" / "state" / "seen.sqlite"
-    own = data_dir / "state" / "seen.sqlite"
-    if not cfg.storage.data_dir and not default_name and shared.is_file() and not own.exists():
-        # Up to 0.1.3 every config in a folder shared paperbrief-data/. Start from a copy, so nothing is resent.
-        own.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(shared, own)
-        warnings.append(f"run state for this config now lives in {data_dir} (copied from {shared.parent.parent})")
     data_dir.mkdir(parents=True, exist_ok=True)
     return Settings(cfg, path, data_dir, profile, stages, feeds, warnings + feed_warn)

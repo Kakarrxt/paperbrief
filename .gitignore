@@ -38,6 +38,7 @@ htmlcov/
 .idea/
 .vscode/
 paperbrief-data/
+paperbrief-data-*/
 
 # Local leak-gate patterns (never commit)
 .private-patterns

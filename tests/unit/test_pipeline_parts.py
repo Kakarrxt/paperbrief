@@ -56,7 +56,8 @@ def test_store_and_lock(tmp_path):
         except RuntimeError:
             pass
     with RunLock(lock):
-        assert lock.read_text(encoding="utf-8") == str(__import__("os").getpid())
+        pass  # taken again after release (the file is locked while held, so Windows cannot read it then)
+    assert lock.read_text(encoding="utf-8") == str(__import__("os").getpid())
 
 
 def test_schedule_files(tmp_path):

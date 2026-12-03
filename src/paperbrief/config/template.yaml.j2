@@ -88,7 +88,7 @@ schedule:
   times: {{ times | tojson }}
   frequency: {{ frequency }}               # daily | weekly
   weekly_day: fri                   # used when frequency is weekly
-  catch_up: true                    # each feed resumes from its last good fetch (RSS and arXiv feeds only list recent items)
+  catch_up: true                    # each feed resumes from its last good fetch (RSS, arXiv and Hugging Face only list recent items; APIs up to max_items)
   backend: auto                     # auto | launchd | systemd | cron | windows | github-actions
 
 # Where the digest goes. Turn on any number of channels.
@@ -113,6 +113,6 @@ network:
   wait_minutes: 180                 # wait this long for the network after the computer wakes
 
 storage:
-  data_dir: paperbrief-data         # state, logs, traces and previews
+  # data_dir: paperbrief-data       # state, logs, traces and previews (default: paperbrief-data next to this file)
   trace_keep_days: 14                # traces of AI calls (model, time, tokens); 0 = keep none
   trace_content: false              # true: traces also keep prompts (your profile, paper text) and answers
