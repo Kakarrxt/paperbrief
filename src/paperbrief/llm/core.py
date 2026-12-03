@@ -28,6 +28,7 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+SUBSCRIPTION = ("claude-cli", "codex-cli")
 AUTH_WORDS = ("log in", "login", "authenticat", "oauth", "not signed in", "unauthorized", "api key", "api_key", "401")
 
 
@@ -41,18 +42,35 @@ class Ledger:
         self.usage: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._n = itertools.count(1)
+        self._flight = 0
 
-    def check(self) -> None:
+    def _over(self, flight: int) -> None:
+        # Calls in flight count at the average cost so far, so parallel calls cannot all pass a nearly spent cap.
         b = self.budget
-        calls = sum(u["calls"] for u in self.usage.values())
+        done = sum(u["calls"] for u in self.usage.values())
         tokens = sum(u["tokens"] for u in self.usage.values())
         cost = sum(u["cost"] for u in self.usage.values())
+        avg_tokens, avg_cost = (tokens / done, cost / done) if done else (0.0, 0.0)
         if (
-            (b.max_calls and calls >= b.max_calls)
-            or (b.max_tokens and tokens >= b.max_tokens)
-            or (b.max_usd and cost >= b.max_usd)
+            (b.max_calls and done + flight >= b.max_calls)
+            or (b.max_tokens and tokens + flight * avg_tokens >= b.max_tokens)
+            or (b.max_usd and cost + flight * avg_cost >= b.max_usd)
         ):
-            raise BudgetExceeded(f"budget reached (calls {calls}, tokens {tokens:,}, ${cost:.2f})")
+            raise BudgetExceeded(f"budget reached (calls {done}, tokens {tokens:,}, ${cost:.2f})")
+
+    def check(self) -> None:
+        with self._lock:
+            self._over(self._flight)
+
+    def reserve(self) -> None:
+        """Claim one call against the budget before it starts; release() after it ends."""
+        with self._lock:
+            self._over(self._flight)
+            self._flight += 1
+
+    def release(self) -> None:
+        with self._lock:
+            self._flight = max(0, self._flight - 1)
 
     def record(self, engine: str, tokens: int, cost: float) -> None:
         with self._lock:
@@ -66,7 +84,8 @@ class Ledger:
         for engine, u in sorted(self.usage.items()):
             s = f"{engine}: {u['calls']} calls, {u['tokens']:,} tokens"
             if u["cost"]:
-                s += f", ~${u['cost']:.2f}"
+                # The CLIs report what the calls would cost on the API; a subscription does not bill per call.
+                s += f", ~${u['cost']:.2f}" + (" API-equivalent" if engine in SUBSCRIPTION else "")
             parts.append(s)
         return " · ".join(parts)
 
@@ -138,7 +157,7 @@ def ask(stage: Stage, ledger: Ledger, system: str, prompt: str, schema: dict, la
     models = [stage.model, *stage.fallback]
     last: Exception | None = None
     for i, model in enumerate(models):
-        ledger.check()
+        ledger.reserve()
         st = stage.model_copy(update={"model": model})
         start = time.monotonic()
         try:
@@ -152,7 +171,10 @@ def ask(stage: Stage, ledger: Ledger, system: str, prompt: str, schema: dict, la
             if i + 1 < len(models):
                 log.warning("%s: %s failed (%s); trying %s", label, model, exc, models[i + 1])
             continue
-        ledger.record(st.provider, tokens, cost)
+        else:
+            ledger.record(st.provider, tokens, cost)
+        finally:
+            ledger.release()
         ledger.trace(label, st, system, prompt, answer, "", time.monotonic() - start, tokens)
         return answer
     assert last is not None

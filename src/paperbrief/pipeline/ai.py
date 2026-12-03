@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
@@ -171,13 +172,20 @@ def brief_all(papers: list[Paper], st: Settings, ledger: Ledger) -> None:
     fields = "\n".join(f"- `{k}`: {FIELD_SPECS[k][1]}." for k in schema["properties"] if k in FIELD_SPECS)
     system = _fill(prompt_file(st, "brief.md"), st, FIELDS=fields + "\n- `read_advice`: `skim`, `read` or `deep read`.")
 
+    stop = threading.Event()
+
     def one(p: Paper, http) -> None:
+        if stop.is_set():
+            return
         text = fulltext.get_text(p, http, style.max_fulltext_chars) if style.full_text else p.abstract
         for attempt in (1, 2):
+            if stop.is_set():
+                return
             try:
                 p.brief = ask(stage, ledger, system, _brief_prompt(p, text), schema, f"brief {p.title}")
                 return
             except (AuthError, BudgetExceeded):
+                stop.set()
                 raise
             except Exception as exc:
                 log.warning("brief %d failed for %s: %s", attempt, p.title[:60], exc)
@@ -187,11 +195,18 @@ def brief_all(papers: list[Paper], st: Settings, ledger: Ledger) -> None:
 
     with net.client() as http, ThreadPoolExecutor(max_workers=stage.parallel) as pool:
         futures = [pool.submit(one, p, http) for p in papers]
+        budget_note = False
         for i, f in enumerate(as_completed(futures), 1):
             try:
                 f.result()
             except BudgetExceeded as exc:
-                log.warning("%s; remaining papers keep their abstract", exc)
+                if not budget_note:
+                    log.warning("%s; remaining papers keep their abstract", exc)
+                    budget_note = True
+            except AuthError:
+                for other in futures:
+                    other.cancel()
+                raise
             log.info("briefed %d/%d", i, len(papers), extra=DETAIL)
 
 
