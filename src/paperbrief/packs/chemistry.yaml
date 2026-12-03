@@ -1,0 +1,8 @@
+description: "Chemistry: Nature Chemistry, Nature Catalysis, Chem, JACS, Angewandte, ChemRxiv"
+feeds:
+  - {name: Nature Chemistry, type: rss, url: "https://www.nature.com/nchem.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Catalysis, type: rss, url: "https://www.nature.com/natcatal.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Chem, type: rss, url: "https://www.cell.com/chem/inpress.rss"}
+  - {name: JACS, type: crossref, issn: "0002-7863", venue: Journal of the American Chemical Society, filter: true}
+  - {name: Angewandte Chemie, type: crossref, issn: "1433-7851", venue: Angewandte Chemie, filter: true}
+  - {name: ChemRxiv, type: crossref, prefix: "10.26434", venue: ChemRxiv, filter: true}

@@ -1,0 +1,6 @@
+description: "Computer science beyond ML: systems, databases, security, HCI, software engineering, programming languages (arXiv)"
+feeds:
+  - {name: arXiv systems and databases, type: arxiv, categories: [cs.DC, cs.DB, cs.OS, cs.NI], filter: true}
+  - {name: arXiv security and software, type: arxiv, categories: [cs.CR, cs.SE, cs.PL], filter: true}
+  - {name: arXiv HCI, type: arxiv, categories: [cs.HC], filter: true}
+  - {name: Communications of the ACM, type: crossref, issn: "0001-0782", venue: Communications of the ACM}

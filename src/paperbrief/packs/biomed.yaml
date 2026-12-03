@@ -1,0 +1,19 @@
+description: "Life sciences and biomedicine: flagship and Nature/Cell journals, eLife, PLOS Biology, bioRxiv"
+feeds:
+  - {name: Nature, type: rss, url: "https://www.nature.com/nature.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Science, type: rss, url: "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=science"}
+  - {name: Cell, type: rss, url: "https://www.cell.com/cell/inpress.rss"}
+  - {name: Nature Medicine, type: rss, url: "https://www.nature.com/nm.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Biotechnology, type: rss, url: "https://www.nature.com/nbt.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Methods, type: rss, url: "https://www.nature.com/nmeth.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Genetics, type: rss, url: "https://www.nature.com/ng.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Reviews Genetics, type: rss, url: "https://www.nature.com/nrg.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Cell Systems, type: rss, url: "https://www.cell.com/cell-systems/inpress.rss"}
+  - {name: Cell Genomics, type: rss, url: "https://www.cell.com/cell-genomics/inpress.rss"}
+  - {name: Molecular Cell, type: rss, url: "https://www.cell.com/molecular-cell/inpress.rss"}
+  - {name: Cell Reports Medicine, type: rss, url: "https://www.cell.com/cell-reports-medicine/inpress.rss"}
+  - {name: eLife, type: rss, url: "https://elifesciences.org/rss/recent.xml", filter: true}
+  - {name: PLOS Biology, type: rss, url: "https://journals.plos.org/plosbiology/feed/atom"}
+  - {name: Nature Communications, type: rss, url: "https://www.nature.com/ncomms.rss", filter: true, skip_url_contains: ["/articles/d4"]}
+  - {name: Science Advances, type: rss, url: "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=sciadv", filter: true}
+  - {name: bioRxiv, type: rxiv, server: biorxiv, filter: true, categories: [bioinformatics, genomics, systems biology, cell biology, molecular biology, genetics, synthetic biology, bioengineering]}

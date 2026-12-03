@@ -1,0 +1,8 @@
+description: "Physics: Nature Physics, PRL, PRX, Reviews of Modern Physics, arXiv physics"
+feeds:
+  - {name: Nature Physics, type: rss, url: "https://www.nature.com/nphys.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Physical Review Letters, type: rss, url: "https://feeds.aps.org/rss/recent/prl.xml", filter: true}
+  - {name: Physical Review X, type: rss, url: "https://feeds.aps.org/rss/recent/prx.xml"}
+  - {name: Reviews of Modern Physics, type: rss, url: "https://feeds.aps.org/rss/recent/rmp.xml"}
+  - {name: arXiv condensed matter and quantum, type: arxiv, categories: [cond-mat, quant-ph], filter: true}
+  - {name: arXiv astrophysics and high energy, type: arxiv, categories: [astro-ph, hep-th, hep-ph], filter: true}

@@ -1,0 +1,11 @@
+description: "Cancer research: Nature Cancer, Cancer Cell, Cancer Discovery, JCO, precision oncology, preprints"
+feeds:
+  - {name: Nature Cancer, type: rss, url: "https://www.nature.com/natcancer.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Reviews Cancer, type: rss, url: "https://www.nature.com/nrc.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Reviews Clinical Oncology, type: rss, url: "https://www.nature.com/nrclinonc.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Cancer Cell, type: rss, url: "https://www.cell.com/cancer-cell/inpress.rss"}
+  - {name: npj Precision Oncology, type: rss, url: "https://www.nature.com/npjprecisiononcology.rss"}
+  - {name: Cancer Discovery, type: crossref, issn: "2159-8274", venue: Cancer Discovery}
+  - {name: Journal of Clinical Oncology, type: crossref, issn: "0732-183X", venue: Journal of Clinical Oncology, filter: true}
+  - {name: bioRxiv cancer biology, type: rxiv, server: biorxiv, filter: true, categories: [cancer biology]}
+  - {name: medRxiv oncology, type: rxiv, server: medrxiv, filter: true, categories: [oncology]}

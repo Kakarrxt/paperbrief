@@ -1,0 +1,8 @@
+description: "Earth and climate science: Nature Geoscience, Nature Climate Change, GRL, AGU Advances, EarthArXiv"
+feeds:
+  - {name: Nature Geoscience, type: rss, url: "https://www.nature.com/ngeo.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Climate Change, type: rss, url: "https://www.nature.com/nclimate.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Geophysical Research Letters, type: crossref, issn: "0094-8276", venue: Geophysical Research Letters, filter: true}
+  - {name: AGU Advances, type: crossref, issn: "2576-604X", venue: AGU Advances}
+  - {name: EarthArXiv, type: crossref, prefix: "10.31223", venue: EarthArXiv, filter: true}
+  - {name: arXiv atmospheric and ocean physics, type: arxiv, categories: [physics.ao-ph, physics.geo-ph], filter: true}

@@ -1,0 +1,7 @@
+description: "Economics: American Economic Review, QJE, Econometrica, NBER working papers, arXiv econ"
+feeds:
+  - {name: American Economic Review, type: crossref, issn: "0002-8282", venue: American Economic Review}
+  - {name: Quarterly Journal of Economics, type: crossref, issn: "0033-5533", venue: Quarterly Journal of Economics}
+  - {name: Econometrica, type: crossref, issn: "0012-9682", venue: Econometrica}
+  - {name: NBER working papers, type: rss, url: "https://www.nber.org/rss/new.xml", filter: true}
+  - {name: arXiv economics, type: arxiv, categories: [econ.GN, econ.EM, econ.TH], filter: true}

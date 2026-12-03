@@ -1,0 +1,6 @@
+description: "Psychology and cognitive science: Psychological Science, Nature Reviews Psychology, PsyArXiv, Nature Human Behaviour"
+feeds:
+  - {name: Psychological Science, type: crossref, issn: "0956-7976", venue: Psychological Science}
+  - {name: Nature Reviews Psychology, type: rss, url: "https://www.nature.com/nrpsychol.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Human Behaviour, type: rss, url: "https://www.nature.com/nathumbehav.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: PsyArXiv, type: crossref, prefix: "10.31234", venue: PsyArXiv, filter: true}

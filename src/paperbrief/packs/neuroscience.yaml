@@ -1,0 +1,8 @@
+description: "Neuroscience: Nature Neuroscience, Neuron, reviews, J Neurosci, bioRxiv, arXiv q-bio.NC"
+feeds:
+  - {name: Nature Neuroscience, type: rss, url: "https://www.nature.com/neuro.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Nature Reviews Neuroscience, type: rss, url: "https://www.nature.com/nrn.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Neuron, type: rss, url: "https://www.cell.com/neuron/inpress.rss"}
+  - {name: Journal of Neuroscience, type: crossref, issn: "0270-6474", venue: Journal of Neuroscience, filter: true}
+  - {name: bioRxiv neuroscience, type: rxiv, server: biorxiv, filter: true, categories: [neuroscience]}
+  - {name: arXiv neurons and cognition, type: arxiv, categories: [q-bio.NC], filter: true}

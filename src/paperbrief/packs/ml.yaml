@@ -1,0 +1,7 @@
+description: "Machine learning and AI: arXiv ML/CV/NLP, Hugging Face trending, Nature Machine Intelligence, JMLR"
+feeds:
+  - {name: arXiv ML and vision, type: arxiv, categories: [cs.LG, stat.ML, cs.CV], filter: true}
+  - {name: arXiv AI and language, type: arxiv, categories: [cs.AI, cs.CL], filter: true}
+  - {name: Hugging Face trending, type: huggingface, url: "https://huggingface.co/api/daily_papers", min_upvotes: 10, top: 10}
+  - {name: Nature Machine Intelligence, type: rss, url: "https://www.nature.com/natmachintell.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: JMLR, type: rss, url: "https://jmlr.org/jmlr.xml"}

@@ -1,0 +1,11 @@
+description: "Computational pathology and medical imaging AI: digital medicine journals, MedIA, IEEE TMI, arXiv imaging"
+feeds:
+  - {name: npj Digital Medicine, type: rss, url: "https://www.nature.com/npjdigitalmed.rss"}
+  - {name: Nature Biomedical Engineering, type: rss, url: "https://www.nature.com/natbiomedeng.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: Medical Image Analysis, type: rss, url: "https://rss.sciencedirect.com/publication/science/13618415"}
+  - {name: IEEE Transactions on Medical Imaging, type: rss, url: "https://ieeexplore.ieee.org/rss/TOC42.XML"}
+  - {name: Lancet Digital Health, type: rss, url: "https://www.thelancet.com/rssfeed/landig_online.xml"}
+  - {name: Modern Pathology, type: crossref, issn: "0893-3952", venue: Modern Pathology}
+  - {name: arXiv image and video processing, type: arxiv, categories: [eess.IV], filter: true}
+  - {name: bioRxiv pathology, type: rxiv, server: biorxiv, filter: true, categories: [pathology]}
+  - {name: medRxiv pathology, type: rxiv, server: medrxiv, filter: true, categories: [pathology, health informatics, radiology and imaging]}

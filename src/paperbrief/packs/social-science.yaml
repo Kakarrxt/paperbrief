@@ -1,0 +1,6 @@
+description: "Social science: Nature Human Behaviour, American Sociological Review, SocArXiv, Science Advances"
+feeds:
+  - {name: Nature Human Behaviour, type: rss, url: "https://www.nature.com/nathumbehav.rss", skip_url_contains: ["/articles/d4"]}
+  - {name: American Sociological Review, type: crossref, issn: "0003-1224", venue: American Sociological Review}
+  - {name: SocArXiv, type: crossref, prefix: "10.31235", venue: SocArXiv, filter: true}
+  - {name: Science Advances, type: rss, url: "https://www.science.org/action/showFeed?type=etoc&feed=rss&jc=sciadv", filter: true}
