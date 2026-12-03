@@ -4,6 +4,24 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-04
+
+Fixes from the final review of 1.0.0. Only behaviour that was broken in normal use is changed.
+
+### Fixed
+- RSS feeds keep a one-day overlap (`overlap_days`, as the API feeds do). East of UTC, items dated the day before the last run were dropped for good.
+- cron schedules set `PATH`, so scheduled runs find `claude` and `codex`.
+- Codex: an abstract that mentions "401" or "login" no longer turns a failed call into a "not logged in" stop; the fallback models now run.
+- A CLI timeout no longer writes the system prompt (with your profile) into the trace and log.
+- A stage that sets a model but no provider, with no preset, is a config error. It used to run the mock engine and send fake briefs.
+- When no scoring answer gives a usable score, the run fails (exit 1) and holds the papers, instead of reporting a quiet day.
+- A config with no sources fails with a clear message in `run`, `preview` and `doctor`, instead of crashing.
+- A webhook URL with its own query string (for example Discord `?thread_id=`) is masked in errors, the state file and notices.
+
+### Changed
+- Docs: a failed digest is retried at the next scheduled run (or at once with `paperbrief run`), not on days off; Claude Code bills `ANTHROPIC_API_KEY` when it is set.
+- README: the downloads badge is removed until download counts exist.
+
 ## [1.0.0] - 2026-12-04
 
 The first stable release. It has the same code as 1.0.0rc1; see [docs/stability.md](docs/stability.md) for what 1.x keeps stable.
