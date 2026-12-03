@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import email.utils
 import logging
 import os
 import socket
 import threading
 import time
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import httpx
@@ -24,6 +26,7 @@ POLITE_HOSTS = {
     "api.crossref.org": 0.25,
     "api.openalex.org": 0.15,
     "api.biorxiv.org": 0.5,
+    "api.unpaywall.org": 0.2,
 }
 MAX_RETRY_AFTER = 120.0
 _locks: dict[str, threading.Lock] = {}
@@ -97,19 +100,27 @@ def get(http: httpx.Client, url: str, tries: int = 4, backoff: float = 20.0, **k
                 raise
             r = None
         if attempt < tries - 1:
-            time.sleep(_retry_after(r) or backoff * (attempt + 1))
+            wait = _retry_after(r)
+            time.sleep(backoff * (attempt + 1) if wait is None else wait)
     if r is None:
         raise httpx.TransportError(f"no response from {host}")
     return r.raise_for_status()
 
 
-def _retry_after(r: httpx.Response | None) -> float:
-    """Seconds from a numeric Retry-After header, capped; 0 when absent or given as a date."""
-    raw = r.headers.get("retry-after", "") if r is not None else ""
+def _retry_after(r: httpx.Response | None) -> float | None:
+    """Seconds a Retry-After header asks for (a number or an HTTP date), capped; None when there is none."""
+    raw = (r.headers.get("retry-after", "") if r is not None else "").strip()
+    if not raw:
+        return None
     try:
-        return min(max(float(raw), 0.0), MAX_RETRY_AFTER)
+        seconds = float(raw)
     except ValueError:
-        return 0.0
+        try:
+            when = email.utils.parsedate_to_datetime(raw)
+        except (TypeError, ValueError):
+            return None
+        seconds = (when - datetime.now(timezone.utc)).total_seconds()
+    return min(max(seconds, 0.0), MAX_RETRY_AFTER)
 
 
 def wait_for_network(max_minutes: int, probe: str = "doi.org") -> bool:

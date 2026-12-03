@@ -33,7 +33,8 @@ PAGED = {"rxiv", "openalex", "crossref", "pubmed"}
 
 def _fetch(feed: Feed, http: httpx.Client, since: date) -> tuple[list[Paper], bool]:
     got = FETCHERS[feed.type](feed, http, since)
-    return [p for p in got if p.title], feed.type in PAGED and len(got) >= feed.max_items
+    cap = min(feed.max_items, apis.PUBMED_MAX) if feed.type == "pubmed" else feed.max_items
+    return [p for p in got if p.title], feed.type in PAGED and len(got) >= cap
 
 
 def fetch_one(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:

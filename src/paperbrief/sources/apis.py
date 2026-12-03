@@ -13,6 +13,8 @@ from paperbrief.config.schema import Feed
 from paperbrief.models import Paper
 from paperbrief.sources.common import text
 
+PUBMED_MAX = 9999  # one E-utilities search returns at most this many ids
+
 
 def _always(feed: Feed, default: bool) -> bool:
     return not (feed.filter if feed.filter is not None else default)
@@ -171,7 +173,7 @@ def pubmed(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
             "term": feed.query or "",
             "reldate": str(days),
             "datetype": "edat",
-            "retmax": str(min(feed.max_items, 9999)),
+            "retmax": str(min(feed.max_items, PUBMED_MAX)),
             "retmode": "json",
             **extra,
         },
