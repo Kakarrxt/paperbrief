@@ -110,7 +110,10 @@ def cron_lines(st: Settings) -> list[str]:
     out = []
     for t in st.config.schedule.times:
         h, m = t.split(":")
-        out.append(f'{int(m)} {int(h)} * * {days} cd "{st.path.parent}" && {cmd} >> "{log}" 2>&1  {cron_mark(st)}')
+        out.append(
+            f'{int(m)} {int(h)} * * {days} cd "{st.path.parent}" && PATH="{_path_env()}" {cmd} >> "{log}" 2>&1  '
+            f"{cron_mark(st)}"
+        )
     return out
 
 

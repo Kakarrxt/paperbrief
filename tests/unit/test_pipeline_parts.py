@@ -70,6 +70,8 @@ def test_schedule_files(tmp_path):
     service, timer = schedule.systemd_units(st)
     assert "OnCalendar=Mon,Fri *-*-* 06:30:00" in timer and "Persistent=true" in timer
     assert schedule.cron_lines(st)[0].startswith("30 6 * * 1,5 ")
+    # cron runs with a minimal PATH, so the line sets one that finds claude, codex and ollama (as launchd/systemd do)
+    assert f'PATH="{schedule._path_env()}" ' in schedule.cron_lines(st)[0]
     cmd = schedule.windows_commands(st)[0]
     assert cmd[cmd.index("/D") + 1] == "MON,FRI" and cmd[cmd.index("/ST") + 1] == "06:30"
     st.config.schedule.frequency = "weekly"
