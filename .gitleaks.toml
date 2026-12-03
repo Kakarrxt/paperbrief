@@ -1,0 +1,7 @@
+# Default gitleaks rules, plus one allowed value: the made-up key in the log-scrubbing test.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake credentials used in tests"
+regexes = ['''abcdef123456''']
