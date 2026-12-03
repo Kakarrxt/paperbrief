@@ -15,14 +15,13 @@ _known: set[str] = set()  # every secret value `get` has returned, wherever it c
 
 
 def scrub(text: str) -> str:
-    """Remove URL query strings (API keys travel there), and mask secret values: those `get` returned and those of
-    secret-looking environment variables."""
-    text = QUERY.sub(r"\1?[query removed]", text)
+    """Mask secret values (those `get` returned and those of secret-looking environment variables), then remove URL
+    query strings (API keys travel there). Masking goes first: a secret webhook URL can hold its own query."""
     values = set(_known)
     values.update(v.strip() for n, v in os.environ.items() if SECRET_NAME.search(n))
     for value in sorted((v for v in values if len(v) > 6), key=len, reverse=True):
         text = text.replace(value, "***")
-    return text
+    return QUERY.sub(r"\1?[query removed]", text)
 
 
 class ScrubFilter(logging.Filter):

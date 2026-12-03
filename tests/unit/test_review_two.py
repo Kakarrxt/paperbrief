@@ -138,6 +138,15 @@ def test_keyring_values_are_scrubbed(monkeypatch):
     assert secrets.scrub("POST https://x.test/kr-very-secret-value failed") == "POST https://x.test/*** failed"
 
 
+def test_webhook_url_with_its_own_query_is_masked(monkeypatch):
+    from paperbrief import secrets
+
+    hook = "https://discord.com/api/webhooks/123/tok-very-secret?thread_id=9"
+    monkeypatch.setenv("LAB_DISCORD_WEBHOOK", hook)
+    out = secrets.scrub(f"POST {hook} failed: 404")
+    assert "tok-very-secret" not in out and out == "POST *** failed: 404"
+
+
 def test_markdown_escapes_feed_and_model_text():
     from paperbrief import render
 
