@@ -11,7 +11,8 @@ DOI = re.compile(r"10\.\d{4,9}/[^\s\"'<>?#]+")
 
 
 def norm_title(title: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+    # Unicode-aware; for ASCII titles this gives the same string (and hash) as before.
+    return re.sub(r"[\W_]+", " ", title.casefold()).strip()
 
 
 @dataclass
@@ -44,7 +45,13 @@ class Paper:
             keys.append("doi:" + self.doi.lower())
         if self.arxiv_id:
             keys.append("arxiv:" + self.arxiv_id)
-        keys.append("title:" + hashlib.sha1(norm_title(self.title).encode()).hexdigest())
+        title = norm_title(self.title)
+        # A title of one or two words ("Editorial", "Correction") is not an identity: prefer the URL for those.
+        if len(title.split()) >= 3:
+            keys.append("title:" + hashlib.sha1(title.encode()).hexdigest())
+        elif not keys:
+            ident = f"url:{self.url}" if self.url else f"title:{title}"
+            keys.append(ident.split(":", 1)[0] + ":" + hashlib.sha1(ident.encode()).hexdigest())
         return keys
 
     @property

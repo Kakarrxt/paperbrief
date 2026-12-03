@@ -1,4 +1,5 @@
 import os
+import socket
 from pathlib import Path
 
 import httpx
@@ -41,6 +42,12 @@ def offline(monkeypatch):
     monkeypatch.setattr(net, "POLITE_HOSTS", {})
     monkeypatch.setattr(net, "wait_for_network", lambda *a, **k: True)
     monkeypatch.setattr("time.sleep", lambda *_: None)
+
+    def no_network(self, address):
+        raise RuntimeError(f"offline tests must not open network connections (tried {address})")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", no_network)
     for key in list(os.environ):
         if key.startswith(("PAPERBRIEF_", "SLACK_", "DISCORD_", "TELEGRAM_")):
             monkeypatch.delenv(key, raising=False)

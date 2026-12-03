@@ -17,7 +17,7 @@ import httpx
 from paperbrief import render
 from paperbrief.config.loader import Settings
 from paperbrief.config.schema import Email
-from paperbrief.secrets import get
+from paperbrief.secrets import get, scrub
 
 log = logging.getLogger(__name__)
 SMTP_PRESETS = {"gmail": ("smtp.gmail.com", 465), "outlook": ("smtp.office365.com", 587)}
@@ -201,6 +201,7 @@ def deliver(st: Settings, ctx: dict, dry_run: bool = False) -> tuple[list[str], 
 
 
 def notify_failure(st: Settings, title: str, body: str) -> None:
+    body = scrub(body)
     d = st.config.delivery
     if not d.notify_on_failure:
         return

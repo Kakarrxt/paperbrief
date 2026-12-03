@@ -16,6 +16,7 @@ from paperbrief.pipeline import fulltext
 
 log = logging.getLogger(__name__)
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
+UNSCORED = -1  # below every floor: a paper the AI never scored is never selected, and the run keeps it unseen
 GROUPS = ["your-field", "methods-from-elsewhere", "adjacent-fields", "reviews-and-perspectives", "wildcard"]
 
 FIELD_SPECS = {
@@ -101,6 +102,8 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
     system = _fill(prompt_file(st, "rank.md"), st)
     by_id = {f"p{i}": p for i, p in enumerate(papers)}
     ids = list(by_id)
+    for p in papers:
+        p.score = UNSCORED
     batches, failed = 0, 0
     for start in range(0, len(ids), stage.batch_size):
         batches += 1
@@ -129,14 +132,16 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
             log.warning("%s failed twice (%s); these %d papers stay unscored", label, exc, len(chunk))
             continue
         for row in answer.get("papers", []):
-            p = by_id.get(row.get("id"))
-            if p is not None:
-                try:
-                    p.score = max(0, min(10, int(row.get("score", 0))))
-                except (TypeError, ValueError):
-                    p.score = 0
-                p.group = row.get("group") if row.get("group") in GROUPS else "wildcard"
-                p.reason = row.get("reason", "")
+            rid = row.get("id") if isinstance(row, dict) else None
+            if rid not in chunk:
+                continue
+            hit = by_id[rid]
+            try:
+                hit.score = max(0, min(10, int(row.get("score", 0))))
+            except (TypeError, ValueError):
+                hit.score = 0
+            hit.group = row.get("group") if row.get("group") in GROUPS else "wildcard"
+            hit.reason = row.get("reason", "")
         log.info("scored %d/%d", min(start + stage.batch_size, len(ids)), len(ids))
     if batches and failed == batches:
         raise RuntimeError(f"every scoring batch failed ({failed}); check the rank model with `paperbrief doctor`")

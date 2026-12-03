@@ -162,7 +162,8 @@ def pubmed(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     )
     out = []
     for art in root.iter("PubmedArticle"):
-        title = "".join(art.findtext(".//ArticleTitle") or "")
+        node = art.find(".//ArticleTitle")
+        title = "".join(node.itertext()) if node is not None else ""
         abstract = " ".join("".join(a.itertext()) for a in art.iter("AbstractText"))
         doi = next((i.text or "" for i in art.iter("ArticleId") if i.get("IdType") == "doi"), "")
         pmid = art.findtext(".//PMID") or ""

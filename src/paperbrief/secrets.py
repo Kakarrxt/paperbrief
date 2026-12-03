@@ -2,9 +2,35 @@
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 
 KEYRING_SERVICE = "paperbrief"
+SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|WEBHOOK)", re.I)
+QUERY = re.compile(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*")
+
+
+def scrub(text: str) -> str:
+    """Remove URL query strings (API keys travel there) and the values of secret-looking environment variables."""
+    text = QUERY.sub(r"\1?[query removed]", text)
+    for name, value in os.environ.items():
+        if SECRET_NAME.search(name) and len(value.strip()) > 6:
+            text = text.replace(value.strip(), "***")
+    return text
+
+
+class ScrubFilter(logging.Filter):
+    """Scrubs every log record, including tracebacks, before a handler writes it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg, record.args = scrub(record.getMessage()), None
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
+        if record.exc_text:
+            record.exc_text = scrub(record.exc_text)
+        record.exc_info = None if record.exc_text else record.exc_info
+        return True
 
 
 def get(name: str) -> str:

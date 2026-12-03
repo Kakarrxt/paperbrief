@@ -14,6 +14,7 @@ from paperbrief.config.loader import Settings
 from paperbrief.llm.core import AuthError, Ledger
 from paperbrief.models import Paper
 from paperbrief.pipeline import ai, fulltext, select
+from paperbrief.secrets import ScrubFilter
 from paperbrief.store import RunLock, Store
 
 log = logging.getLogger("paperbrief")
@@ -30,6 +31,8 @@ def setup_logging(st: Settings, verbose: bool = False) -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         handlers=[logging.FileHandler(path), logging.StreamHandler(sys.stdout)],
     )
+    for h in logging.getLogger().handlers:
+        h.addFilter(ScrubFilter())
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("LiteLLM").setLevel(logging.WARNING)
 
@@ -114,6 +117,10 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         _enrich(candidates)
         stage = "score"
         selected = ai.rank(candidates, st, ledger) if candidates else []
+        unscored = [p for p in candidates if p.score == ai.UNSCORED]
+        if unscored:
+            log.warning("%d candidates were not scored; they stay unseen for the next run", len(unscored))
+            held |= {id(p) for p in unscored}
         for p in selected:
             log.info("selected %2d/10 [%s] %s | %s", p.score, p.group, p.title[:90], p.reason)
         if candidates:

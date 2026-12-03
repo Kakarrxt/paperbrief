@@ -40,10 +40,13 @@ def landing_abstract(p: Paper, http: httpx.Client) -> str:
 
 
 def _arxiv(aid: str, http: httpx.Client) -> str:
-    r = net.get(http, f"https://arxiv.org/html/{aid}", tries=1)
-    text = _paragraphs(BeautifulSoup(r.text, "html.parser"))
-    if len(text) > MIN_FULLTEXT_CHARS:
-        return text
+    try:
+        r = net.get(http, f"https://arxiv.org/html/{aid}", tries=1)
+        text = _paragraphs(BeautifulSoup(r.text, "html.parser"))
+        if len(text) > MIN_FULLTEXT_CHARS:
+            return text
+    except Exception as exc:
+        log.debug("no arXiv HTML for %s (%s); trying the PDF", aid, exc)
     try:
         import pymupdf
     except ImportError:

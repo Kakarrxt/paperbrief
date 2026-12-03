@@ -14,8 +14,8 @@ def P(title, **kw):
 
 
 def test_dedupe_by_doi_arxiv_and_title():
-    a = P("Same Title", doi="10.1/a")
-    b = P("same title!", arxiv_id="2612.00001")
+    a = P("Same Title Here", doi="10.1/a")
+    b = P("same title here!", arxiv_id="2612.00001")
     c = P("Other", doi="10.1/A")
     assert len(dedupe([a, b, c])) == 1
 
@@ -205,3 +205,25 @@ def test_unreadable_crontab_is_left_alone(monkeypatch):
         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no crontab for user"),
     )
     assert schedule._read_crontab() == ""
+
+
+def test_title_keys_are_unicode_safe_and_skip_weak_titles():
+    from paperbrief.models import norm_title
+
+    assert norm_title("Deep Learning: A Survey") == "deep learning a survey"
+    a = Paper(title="基于深度学习的肿瘤图像分析方法研究", url="https://a.example/1", source="s", venue="v")
+    b = Paper(title="面向蛋白质结构预测的图神经网络方法", url="https://a.example/2", source="s", venue="v")
+    assert set(a.keys).isdisjoint(b.keys)
+    e1 = Paper(title="Editorial", url="https://j.example/e1", source="s", venue="v")
+    e2 = Paper(title="Editorial", url="https://j.example/e2", source="s", venue="v")
+    assert set(e1.keys).isdisjoint(e2.keys)
+    assert P("Correction", doi="10.1/c").keys == ["doi:10.1/c"]
+
+
+def test_scrub_removes_query_strings_and_secret_values(monkeypatch):
+    from paperbrief.secrets import scrub
+
+    monkeypatch.setenv("OPENALEX_API_KEY", "abcdef123456")
+    msg = "403 for url 'https://api.openalex.org/works?api_key=abcdef123456&search=x' token abcdef123456"
+    out = scrub(msg)
+    assert "abcdef123456" not in out and "api.openalex.org/works?[query removed]" in out
