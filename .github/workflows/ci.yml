@@ -73,3 +73,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -t paperbrief:ci .
       - run: docker run --rm paperbrief:ci --version
+      - name: The image works with a mounted, writable /config
+        run: |
+          mkdir -p cfg && chmod 777 cfg
+          docker run --rm -v "$PWD/cfg:/config" paperbrief:ci init --dir /config --non-interactive --preset mock --packs ml
+          docker run --rm -v "$PWD/cfg:/config" paperbrief:ci config --config /config/paperbrief.yaml > /dev/null
+          docker run --rm -v "$PWD/cfg:/config" paperbrief:ci demo --dir /config/demo
+          test -s cfg/paperbrief.yaml && test -s cfg/demo/paperbrief-demo.html
