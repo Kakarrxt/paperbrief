@@ -163,17 +163,21 @@ def write_site(st: Settings, ctx: dict) -> Path:
 
 
 def deliver(st: Settings, ctx: dict, dry_run: bool = False) -> tuple[list[str], list[str]]:
-    """Returns (channels done, channel errors). Files are written even in a dry run."""
+    """Returns (channels done, channel errors). Files are written even in a dry run.
+
+    ctx["added"] marks papers from `paperbrief add`: they get their own preview file and stay off the daily site.
+    """
     d = st.config.delivery
     done: list[str] = []
     errors: list[str] = []
     html, txt = render.email_html(ctx), render.text(ctx)
-    preview = st.dir("out") / f"{ctx['day']}.html"
+    added = ctx.get("added", False)
+    preview = st.dir("out") / f"{ctx['day']}{' added' if added else ''}.html"
     preview.write_text(html)
     done.append(f"preview:{preview}")
     if d.markdown.enabled:
         done.append(f"markdown:{write_markdown(st, ctx)}")
-    if d.site.enabled:
+    if d.site.enabled and not added:
         done.append(f"site:{write_site(st, ctx)}")
     if dry_run:
         return done, errors

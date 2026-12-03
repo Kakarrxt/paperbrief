@@ -168,3 +168,39 @@ def test_init_rejects_unknown_pack(tmp_path):
     code = run_cli(["init", "--dir", str(tmp_path), "--non-interactive", "--packs", "ml,nope"])
     assert isinstance(code, str) and "Unknown pack(s): nope" in code
     assert not (tmp_path / "paperbrief.yaml").exists()
+
+
+def test_models_for_cli_provider(capsys):
+    assert run_cli(["models", "claude-cli"]) == 0
+    out = capsys.readouterr().out
+    assert "claude-" in out and "pip install" not in out
+
+
+def test_preview_message_matches_what_was_written(tmp_path, capsys):
+    path = write_config(tmp_path)
+    assert run_cli(["preview", "--config", str(path)]) == 0
+    assert "Preview written (nothing sent):" in capsys.readouterr().out
+    (tmp_path / "empty").mkdir()
+    empty = write_config(
+        tmp_path / "empty", feeds='  feeds:\n    - {name: Bad, type: rss, url: "https://broken.test/x"}'
+    )
+    assert run_cli(["preview", "--config", str(empty)]) == 0
+    assert "No preview today" in capsys.readouterr().out
+
+
+def test_add_keeps_the_daily_preview_and_site(tmp_path, monkeypatch):
+    from paperbrief.models import Paper
+
+    monkeypatch.setattr(
+        "paperbrief.sources.resolve.resolve",
+        lambda i, http: Paper(title=f"Added {i}", url="u", source="added", venue="v", doi=f"10.9/{i}"),
+    )
+    st = load(tmp_path)
+    assert runner.run(st, force=True) == 0
+    day = date.today().isoformat()
+    daily = (st.data_dir / "out" / f"{day}.html").read_text()
+    site = (tmp_path / "site" / "index.html").read_text()
+    assert run_cli(["add", "--config", str(tmp_path / "paperbrief.yaml"), "--dry-run", "a1"]) == 0
+    assert (st.data_dir / "out" / f"{day}.html").read_text() == daily
+    assert "Added a1" in (st.data_dir / "out" / f"{day} added.html").read_text()
+    assert (tmp_path / "site" / "index.html").read_text() == site

@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -298,7 +299,9 @@ def cmd_models(args) -> int:
             print(f"{name}: {PRESET_NOTES.get(name, '')}")
             for s, v in stages.items():
                 print(f"    {s:9} {v.get('provider')} {v.get('model')} effort={v.get('effort', '-')}")
-        print("\nList models for one provider: paperbrief models <openai|anthropic|gemini|ollama|openrouter>")
+        print(
+            "\nList models for one provider: paperbrief models <openai|anthropic|gemini|ollama|openrouter|claude-cli|codex-cli>"
+        )
         return 0
     if args.provider == "ollama":
         if not shutil.which("ollama"):
@@ -306,6 +309,16 @@ def cmd_models(args) -> int:
             return 1
         print(subprocess.run(["ollama", "list"], capture_output=True, text=True).stdout)
         print("Use as model: ollama/<name>, e.g. ollama/<name from the list>")
+        return 0
+    if args.provider in ("claude-cli", "codex-cli"):
+        tool = "Claude Code" if args.provider == "claude-cli" else "Codex"
+        used = sorted(
+            {v["model"] for st in PRESETS.values() for v in st.values() if v.get("provider") == args.provider}
+        )
+        print(f"{args.provider} passes the model name to the {tool} CLI. Models the presets use:")
+        for m in used:
+            print(f"  {m}")
+        print(f"Any model your {tool} login offers works. `paperbrief doctor` makes a test call for each.")
         return 0
     try:
         import litellm
@@ -368,9 +381,14 @@ def cmd_run(args, dry_run: bool = False) -> int:
 
 def cmd_preview(args) -> int:
     args.dry_run, args.force = True, True
+    started = time.time()
     code = cmd_run(args, dry_run=True)
     if code == 0:
-        print("\nPreview written (nothing sent): see paperbrief-data/out/ for today's HTML.")
+        page = loader.load(getattr(args, "config", None)).dir("out") / f"{date.today().isoformat()}.html"
+        if page.exists() and page.stat().st_mtime >= started:
+            print(f"\nPreview written (nothing sent): {page}")
+        else:
+            print("\nNo preview today: no paper was selected (nothing new, or nothing reached selection.min_score).")
     return code
 
 
@@ -415,6 +433,7 @@ def cmd_add(args) -> int:
         st.config.selection.top_picks,
         glance,
     )
+    ctx["added"] = True
     done, errs = deliver.deliver(st, ctx, args.dry_run)
     print("delivered:", ", ".join(done), *(["errors: " + "; ".join(errs)] if errs else []))
     if not args.dry_run:
