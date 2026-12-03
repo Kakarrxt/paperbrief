@@ -9,6 +9,14 @@ Thanks for helping. Bug reports, new source packs, AI providers, delivery channe
 - Never commit secrets, personal data or real digests. The tests include a leak check.
 - Keep sources legal and polite. Use official feeds and APIs, respect rate limits, and never bypass a paywall.
 
+## Your first contribution
+
+1. Pick an issue labelled [`good first issue`](https://github.com/Kakarrxt/paperbrief/labels/good%20first%20issue), or suggest a new source pack with the **New source pack** issue form.
+2. Say in the issue that you are working on it.
+3. Follow the setup below, make the change with a test, and open a pull request. The template lists what to check.
+
+A new pack is a good start: one YAML file, no Python, and `paperbrief sources check --pack <name>` tells you if it works.
+
 ## Development setup
 
 ```bash
@@ -21,7 +29,7 @@ make test                                              # offline tests, no netwo
 
 | Command | What it does |
 |---|---|
-| `make test` | Unit and integration tests, fully offline (fixtures + mock AI) |
+| `make test` | Unit and integration tests, fully offline (fixtures + mock AI); CI also runs them on Windows |
 | `make lint` | ruff and mypy |
 | `make format` | ruff format |
 | `make live` | Live tests: real feeds, and one tiny call to each logged-in AI CLI (`PAPERBRIEF_LIVE=1`) |

@@ -9,11 +9,24 @@ paperbrief schedule status
 paperbrief schedule remove
 ```
 
-Times are this machine's local time. With `catch_up: true` (the default), a run after a missed day includes everything since the last successful run.
+Times are this machine's local time. Each config gets its own schedule (the job name carries a short id from the config path), so two configs can run side by side.
+
+## Missed days and catch-up
+
+With `catch_up: true` (the default), each feed is fetched from its own last successful fetch, up to 30 days back. A feed that failed keeps its old date, so its missed days are fetched once it works again. What a feed can give back depends on its type:
+
+| Feed type | After a missed day |
+|---|---|
+| bioRxiv/medRxiv, OpenAlex, Crossref, PubMed | Full catch-up: these APIs are queried by date |
+| Journal RSS | Only what the feed still lists (often the last 20 to 100 items) |
+| arXiv RSS | Only today's announcements: missed days are not in the feed. Add an OpenAlex or Crossref feed if every arXiv paper matters |
+| Hugging Face trending | Only today's list |
+
+Papers that matched your keywords but did not fit in a run (over `interests.max_candidates`, or not scored because of a budget or an AI failure) are held and offered again for up to 14 days or 5 runs, even after the feed drops them.
 
 ## macOS (launchd)
 
-- **Installs to:** `~/Library/LaunchAgents/com.paperbrief.run.plist`.
+- **Installs to:** `~/Library/LaunchAgents/com.paperbrief.run.<id>.plist`.
 - **Logs:** `paperbrief-data/logs/scheduler.out` and `scheduler.err`.
 - **Keep the config outside `Documents`, `Desktop` and `Downloads`.** macOS privacy protection blocks background jobs there until someone clicks Allow, and at 7 am nobody is there to click it.
 - **Sleep:**
@@ -25,12 +38,12 @@ Times are this machine's local time. With `catch_up: true` (the default), a run 
 
 ## Linux (systemd or cron)
 
-- **systemd:** `~/.config/systemd/user/paperbrief.{service,timer}`, with `Persistent=true` so missed runs catch up. To run while you are logged out: `loginctl enable-linger $USER`.
-- **cron:** lines tagged `# paperbrief`, added to your crontab. Missed runs do not catch up, but the next run covers the gap.
+- **systemd:** `~/.config/systemd/user/paperbrief-<id>.{service,timer}`, with `Persistent=true` so missed runs catch up. To run while you are logged out: `loginctl enable-linger $USER`.
+- **cron:** lines tagged `# paperbrief:<id>`, added to your crontab. Missed runs do not run late, but the next run covers the gap.
 
 ## Windows (Task Scheduler)
 
-One weekly task per time, named `PaperBrief HHMM`, running `python -m paperbrief run --config …`. In Task Scheduler, tick "Run task as soon as possible after a scheduled start is missed".
+One weekly task per time, named `PaperBrief <id> HHMM`, running `python -m paperbrief run --config …`. In Task Scheduler, tick "Run task as soon as possible after a scheduled start is missed".
 
 ## GitHub Actions (no computer needed)
 

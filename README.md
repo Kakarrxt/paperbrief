@@ -39,7 +39,7 @@ journals + preprints → new papers → keyword filter → AI score 0-10 → AI 
 8. [How it works](#how-it-works)
 9. [Safety, privacy and costs](#safety-privacy-and-costs)
 10. [Troubleshooting](#troubleshooting)
-11. [Contributing](#contributing) · [Roadmap](docs/roadmap.md) · [License](#license)
+11. [Contributing](#contributing) · [Roadmap](docs/roadmap.md) · [Stability](docs/stability.md) · [License](#license)
 
 ---
 
@@ -47,11 +47,12 @@ journals + preprints → new papers → keyword filter → AI score 0-10 → AI 
 
 ```bash
 pipx install "paperbrief[all]"          # or: pip install "paperbrief[all]"
+paperbrief demo --open                   # a sample digest, offline: no account, nothing sent
 mkdir ~/paperbrief-config && cd ~/paperbrief-config
-paperbrief init                          # answers a few questions, writes paperbrief.yaml
+paperbrief init                          # a few questions; offers the AI providers that work on this computer
 # edit profile.md: describe your research in plain words
 paperbrief doctor                        # checks config, secrets and AI login
-paperbrief preview                       # full run, sends nothing; open paperbrief-data/out/<date>.html
+paperbrief preview                       # full run, sends nothing; then: paperbrief open
 paperbrief schedule install              # runs every scheduled day from now on
 ```
 
@@ -59,7 +60,7 @@ paperbrief schedule install              # runs every scheduled day from now on
 
 Optional extras:
 - `[api]` adds LiteLLM (OpenAI, Anthropic, Gemini, Ollama, …).
-- `[pdf]` reads open PDFs.
+- `[pdf]` reads open PDFs (PyMuPDF, AGPL-3.0: fine for personal use; see [licences](docs/privacy-and-terms.md#licences-of-optional-parts)).
 - `[keyring]` stores secrets in the OS keyring.
 - `[all]` installs all three.
 
@@ -72,7 +73,7 @@ Every setup path writes the same file, `paperbrief.yaml`, which you can edit by 
 | Guided questions | `paperbrief init` | Most people |
 | Let the AI draft it | `paperbrief init --ai "I study X with Y methods" --seeds 10.1038/... 2401.01234` | A fast start. The AI writes your profile, keywords and pack choice from your words and a few papers you like; you review the result |
 | No questions | `paperbrief init --non-interactive --preset claude-cli --packs ml,cs` | Scripts and servers |
-| Copy an example | From a clone of this repository: `cp examples/paperbrief.ml.yaml paperbrief.yaml && cp examples/profile-example.md .` | People who like editing YAML |
+| Copy an example | From a clone of this repository: `cp examples/paperbrief.ml.yaml paperbrief.yaml && cp examples/profile-ml.md .` (also biomed, physics, social-science) | People who like editing YAML |
 | GitHub Actions | copy [`templates/github-actions/paperbrief.yml`](templates/github-actions/paperbrief.yml) | When no computer can stay on |
 | Docker | `docker run --rm -v "$PWD:/config" ghcr.io/kakarrxt/paperbrief` (the folder must be writable; use an API preset, the image has no Claude Code or Codex CLI) | Servers |
 
@@ -141,7 +142,7 @@ schedule:
   times: ["07:00"]                  # one or more, 24-hour, this machine's time
   frequency: daily                  # or weekly (a weekly round-up on weekly_day)
   weekly_day: fri
-  catch_up: true                    # after a missed day, include everything since the last run
+  catch_up: true                    # each feed resumes from its own last good fetch
   backend: auto                     # launchd (macOS), systemd or cron (Linux), windows, github-actions
 ```
 
@@ -168,9 +169,11 @@ The email is built to read well on phones and in Outlook. It has an overview, a 
 
 | Command | What it does |
 |---|---|
-| `paperbrief init` | Create `paperbrief.yaml`, `profile.md`, `.env` and `.gitignore` |
-| `paperbrief doctor [--feeds] [--no-ai]` | Check config, secrets and AI logins (one tiny call per model); `--feeds` also tests every source |
+| `paperbrief demo [--open]` | Write a sample digest from bundled data: no network, no account |
+| `paperbrief init [--preset P] [--model M] [--ai "..."]` | Create `paperbrief.yaml`, `profile.md`, `.env` and `.gitignore` |
+| `paperbrief doctor [--feeds] [--no-ai]` | Check config, secrets and AI logins (one tiny call per model), with advice; `--feeds` also tests every source |
 | `paperbrief preview` | A full run that sends nothing and remembers nothing; writes the HTML preview |
+| `paperbrief open` | Open the newest digest or preview in the browser |
 | `paperbrief run [--force] [--dry-run] [--since DATE]` | The real run (what the scheduler calls) |
 | `paperbrief add <DOI \| arXiv ID \| "title:words">… [--file F]` | Brief specific papers now, for example ones a colleague shared |
 | `paperbrief packs` / `sources list\|check` | See the packs; test their feeds |
@@ -178,21 +181,21 @@ The email is built to read well on phones and in Outlook. It has an overview, a 
 | `paperbrief cost` | Estimate AI usage per run |
 | `paperbrief config` | Print the fully resolved config |
 | `paperbrief schedule install\|status\|show\|remove` | Manage the OS schedule |
-| `paperbrief secret set\|check NAME` | Store or check a secret in the OS keyring |
+| `paperbrief secret set\|check\|delete NAME` / `secret list` | Manage secrets in the OS keyring; `list` shows which ones the config needs and where each is found |
 
 ## How it works
 
-1. **Fetch** every feed. One failing feed never stops a run. arXiv is fetched politely: one request at a time, 3 seconds apart.
-2. **Drop papers already sent.** A local store keys papers by DOI, arXiv ID and title, so a preprint and its journal version count once.
+1. **Fetch** every feed in parallel, each from its own last good fetch. One failing feed never stops a run, and it catches up once it works again. arXiv is fetched politely: one request at a time, 3 seconds apart.
+2. **Drop papers already handled.** A local store keys papers by DOI, arXiv ID and title, so a preprint and its journal version count once. Papers held from an earlier run come back here.
 3. **Keyword filter** the high-volume feeds, with no AI: your keywords, followed authors and excluded words.
 4. **Score** each candidate 0–10 with the `rank` model. Keep scores at or above `selection.min_score`.
 5. **Brief** each kept paper with the `brief` model.
    - It uses legal open full text when available (arXiv, bioRxiv, open journal pages, Unpaywall), else the abstract.
    - The brief says which one it used.
 6. **Edit and overview** (optional): plain, consistent wording and a "Today at a glance".
-7. **Deliver**, then mark the papers as sent. If delivery fails, nothing is marked, so the next run retries.
+7. **Deliver.** The digest is saved to an outbox, then sent to each channel on its own. A channel that fails is sent again by the next run; the others never get it twice.
 
-Every AI call is logged in `paperbrief-data/logs/trace/<run>/` with its prompt, answer, model, tokens and time. The digest footer shows that run's AI usage. Architecture: [docs/architecture.md](docs/architecture.md).
+Every AI call is traced in `paperbrief-data/logs/trace/<run>/` (model, tokens, time; prompts only if you turn that on). The digest footer shows that run's AI usage. Architecture: [docs/architecture.md](docs/architecture.md).
 
 ## Safety, privacy and costs
 
@@ -203,14 +206,15 @@ Every AI call is logged in `paperbrief-data/logs/trace/<run>/` with its prompt, 
   - summaries and links are stored, never full text;
   - arXiv and NCBI rate limits are respected;
   - set `PAPERBRIEF_CONTACT_EMAIL` so APIs can reach you.
-- **Costs:** `paperbrief cost` estimates usage per run. `budget:` sets caps on calls, tokens and dollars, checked before each call; parallel calls can pass a cap by a few calls. A run that hits a cap stops cleanly and sends what it has.
+- **Costs:** `paperbrief cost` estimates usage per run. `budget:` sets caps on calls, tokens and dollars; each call is reserved before it starts, so parallel calls cannot pass the call cap. A run that hits a cap stops cleanly, sends what it has, and holds unscored papers for the next run. Claude Code and Codex costs are shown as "API-equivalent": your subscription is not billed per call.
 - **Fail-safes:**
   - a run lock, so two runs never overlap;
   - a wait for the network after wake-up, then retries with backoff;
   - fallback models, then abstract-only briefs;
   - no email on empty days (unless you ask for one);
-  - failure notices;
-  - catch-up after missed days.
+  - failure notices, and an outbox that retries only the channel that failed;
+  - per-feed catch-up after missed days or failed feeds;
+  - the Claude Code and Codex CLIs get a minimal environment, never your other secrets.
 
 AI briefs can be wrong. Check the paper before you rely on a claim. See [docs/privacy-and-terms.md](docs/privacy-and-terms.md).
 

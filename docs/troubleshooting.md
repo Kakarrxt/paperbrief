@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `paperbrief doctor` (add `--feeds` to test every source). Logs are in `paperbrief-data/logs/<date>.log`. Every AI call is traced in `paperbrief-data/logs/trace/<run>/`.
+Start with `paperbrief doctor` (add `--feeds` to test every source); it also gives advice on weak setups. Logs are in `paperbrief-data/logs/<date>.log`; the console shows a summary, `-v` shows every line. Every AI call is traced (model, time, tokens, error) in `paperbrief-data/logs/trace/<run>/`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
@@ -9,12 +9,15 @@ Start with `paperbrief doctor` (add `--feeds` to test every source). Logs are in
 | `models.rank.model is not set` | Preset `gemini` or `free-local` without a model | `paperbrief models gemini` or `paperbrief models ollama`, then set `model:` |
 | `Claude Code is not logged in` / `Codex is not logged in` | The CLI session expired | Run `claude` or `codex login` once |
 | `LiteLLM is not installed` | Missing extra | `pip install "paperbrief[api]"` |
-| `AuthenticationError` | Wrong or missing API key | Check `.env`; run `paperbrief secret check OPENAI_API_KEY` |
+| `AuthenticationError` | Wrong or missing API key | Check `.env`; `paperbrief secret list` shows which keys are set and where |
 | `NotFound` for a model | Renamed model | Pick a current ID from the provider's docs |
 | `email login failed` | Normal password, or app passwords off | Create an app password (needs 2-Step Verification) |
 | Email in spam or junk | New sender | Mark it "not junk" once |
 | `feed X failed: HTTPStatusError` | The site blocks scripts or moved its feed | Run `paperbrief sources check`; use `journals:` (Crossref) instead |
-| `another run holds … run.lock` | A run is active, or one crashed | Wait, or delete the lock file if nothing is running (stale locks expire after 6 hours) |
+| `another run holds … run.lock` | A run is active, or one crashed | Wait. A lock whose process is gone is replaced at once; on Windows, after 6 hours |
+| `not delivered: email: …; the next run sends it again` | A channel failed | Fix the cause (password, webhook); the next run sends the waiting digest to that channel only |
+| A Claude Code or Codex setup needs an extra variable | The CLIs get a minimal environment | Name it in `PAPERBRIEF_PASS_ENV` |
+| `feed X has failed N runs in a row` | A feed is down or moved | `paperbrief doctor --feeds`; disable it with `sources.disable` |
 | Nothing arrives on schedule | Laptop asleep, macOS privacy block, or not installed | `paperbrief schedule status`; see [scheduling.md](scheduling.md) |
 | `today (sat) is not a scheduled day` | Expected | Use `--force`, or change `schedule.days` |
 | Too many papers | Floor too low or keywords too broad | `selection.min_score: 9`; add `interests.exclude` terms |

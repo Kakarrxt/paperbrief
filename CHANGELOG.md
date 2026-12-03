@@ -4,6 +4,44 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+- Run state per feed and per channel. Each feed keeps its own checkpoint, so a feed that fails catches up once it works again (up to 30 days back). Keyword-matched papers that do not fit in a run, or are not scored, are held and offered again for 14 days or 5 runs. A written digest is saved to an outbox; each later run sends it only to the channels that still need it, for 3 days. Older state files upgrade in place.
+- A feed that fails 3 runs in a row is named in the digest.
+- `paperbrief demo`: a sample digest from bundled data (6 real arXiv papers), offline and with no account.
+- `paperbrief open`: open the newest digest or preview.
+- `paperbrief secret list` (which secrets the config needs, and where each is found) and `secret delete`.
+- `init` marks which presets work on this computer and picks one that does; `init --model` sets every step's model, also for `init --ai`.
+- `doctor` gives advice: no sources, the example profile text, filtered feeds without keywords, missing API keys.
+- Pagination for Crossref, OpenAlex and PubMed, with a per-feed `max_items` cap (default 1000) that is reported when reached.
+- `storage.trace_content` (default `false`) to keep prompts and answers in traces.
+- A Windows CI job; docs on stability and deprecation (`docs/stability.md`) and on catch-up per feed type.
+
+### Changed
+- Feeds are fetched in parallel (8 at a time); per-host limits stay, with new gaps for Crossref, OpenAlex and bioRxiv.
+- `selection.max_papers` defaults to 20 (was no cap); a first run looks back 7 days.
+- AI traces hold only metadata (model, time, tokens, error) unless `storage.trace_content` is on.
+- The console shows a summary; per-feed and progress lines go to the log file (`-v` shows them).
+- Each config gets its own schedule; a second config no longer replaces the first one's job.
+- A second digest on the same day gets its own HTML copy and site page. `preview` writes `<day> preview.html`.
+- Example configs have their own field profiles and keywords.
+- Claude Code costs are labelled "API-equivalent".
+
+### Fixed
+- One failing chat channel no longer stops the other channels; a failed channel no longer makes the others send twice.
+- `add` takes the run lock and marks papers seen only through the outbox.
+- Parallel AI calls can no longer pass `budget.max_calls`; an auth or budget error stops the remaining briefs.
+- `slack: {enabled: true}` or `discord: {enabled: true}` written by hand now uses the default secret name.
+- `network.contact_email_env` is now used; PubMed requests identify the tool and contact, as NCBI asks; `Retry-After` is honoured.
+- `sources check` and `doctor --feeds` count the last 30 days, so date-based APIs no longer show 0.
+- Files are read and written as UTF-8 on every OS. On Windows, the run lock no longer sends CTRL+C to check a process.
+
+### Security
+- The Claude Code and Codex CLIs get a minimal environment, not every secret in yours (`PAPERBRIEF_PASS_ENV` adds names).
+- Feed URLs must be http or https, and digest links from feed text are kept only if they are http or https.
+- Discord messages cannot ping anyone, and Slack text is escaped.
+- GitHub Actions are pinned by commit; the gitleaks download is checksum-checked; the image ships with an SBOM and provenance.
+- LiteLLM is capped below 2.0.
+
 ## [0.1.3] - 2026-12-03
 
 ### Security
