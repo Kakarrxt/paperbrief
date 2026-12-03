@@ -181,9 +181,7 @@ def test_preview_message_matches_what_was_written(tmp_path, capsys):
     assert run_cli(["preview", "--config", str(path)]) == 0
     assert "Preview written (nothing sent):" in capsys.readouterr().out
     (tmp_path / "empty").mkdir()
-    empty = write_config(
-        tmp_path / "empty", feeds='  feeds:\n    - {name: Bad, type: rss, url: "https://broken.test/x"}'
-    )
+    empty = write_config(tmp_path / "empty", feeds="  feeds:\n    - {name: HF, type: huggingface, min_upvotes: 100000}")
     assert run_cli(["preview", "--config", str(empty)]) == 0
     assert "No preview today" in capsys.readouterr().out
 
@@ -211,7 +209,7 @@ def test_quiet_day_says_why(tmp_path):
     assert runner.run(st, force=True) == 0
     assert runner.run(st, force=True) == 0
     log_text = (st.data_dir / "logs" / f"{date.today().isoformat()}.log").read_text()
-    assert "no new papers since the last run" in log_text
+    assert "every fetched paper was already seen" in log_text
 
 
 def test_one_failed_scoring_batch_does_not_stop_the_run(tmp_path, monkeypatch):
@@ -252,3 +250,10 @@ def test_stale_lock_is_replaced(tmp_path):
     with RunLock(lock):
         assert lock.read_text() == str(os.getpid())
     assert not lock.exists()
+
+
+def test_every_feed_failing_is_a_failed_run(tmp_path):
+    feeds = '  feeds:\n    - {name: Bad, type: rss, url: "https://broken.test/x"}'
+    st = load(tmp_path, feeds=feeds)
+    assert runner.run(st, force=True) == 1
+    assert Store(st.data_dir / "state" / "seen.sqlite").get("last_success") is None

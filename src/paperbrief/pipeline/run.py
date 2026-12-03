@@ -95,6 +95,8 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     stage = "fetch"
     try:
         raw, errors = sources.fetch_all(st.feeds, since, st.config.network.timeout)
+        if st.feeds and len(errors) == len(st.feeds):
+            raise RuntimeError("every feed failed: " + "; ".join(errors))
         new = [p for p in select.dedupe(raw) if not store.is_seen(p)]
         stage = "prefilter"
         candidates, overflow = select.split(new, st.config.interests)
@@ -128,8 +130,10 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         stats = {"fetched": len(new), "candidates": len(candidates), "selected": len(selected)}
         stage = "deliver"
         if not selected and not st.config.delivery.send_empty:
-            if not new:
-                log.info("no new papers since the last run; nothing sent")
+            if not raw:
+                log.info("the feeds listed no papers in the window from %s; nothing sent", since.isoformat())
+            elif not new:
+                log.info("no new papers: every fetched paper was already seen; nothing sent")
             elif not candidates:
                 log.info("no new paper matched your keywords or authors; nothing sent")
             else:
