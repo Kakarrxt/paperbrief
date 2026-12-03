@@ -75,7 +75,7 @@ class Sources(Strict):
 
 class Selection(Strict):
     min_score: int = Field(default=8, ge=0, le=10)
-    max_papers: int = Field(default=0, ge=0)
+    max_papers: int = Field(default=20, ge=0)
     top_picks: int = Field(default=5, ge=0)
 
 
@@ -159,6 +159,14 @@ class Webhook(Strict):
     url_env: str = ""
 
 
+class Slack(Webhook):
+    url_env: str = "SLACK_WEBHOOK_URL"
+
+
+class Discord(Webhook):
+    url_env: str = "DISCORD_WEBHOOK_URL"
+
+
 class Telegram(Strict):
     enabled: bool = False
     token_env: str = "TELEGRAM_BOT_TOKEN"
@@ -181,8 +189,8 @@ class SiteOut(Strict):
 
 class Delivery(Strict):
     email: Email = Field(default_factory=Email)
-    slack: Webhook = Field(default_factory=lambda: Webhook(url_env="SLACK_WEBHOOK_URL"))
-    discord: Webhook = Field(default_factory=lambda: Webhook(url_env="DISCORD_WEBHOOK_URL"))
+    slack: Slack = Field(default_factory=Slack)
+    discord: Discord = Field(default_factory=Discord)
     telegram: Telegram = Field(default_factory=Telegram)
     markdown: MarkdownOut = Field(default_factory=MarkdownOut)
     site: SiteOut = Field(default_factory=SiteOut)
