@@ -83,15 +83,14 @@ def test_rss_entry_day_needs_a_day():
     assert _entry_day({}) is None
 
 
-def test_rss_drops_entries_before_since():
-    assert one(name="X", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"]) != []
+def test_rss_drops_entries_before_since_minus_overlap():
+    feed = Feed(name="X", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"])
     with net.client() as http:
-        late = fetch_one(
-            Feed(name="X", type="rss", url="https://example.test/nature.rss", skip_url_contains=["/articles/d4"]),
-            http,
-            date(2026, 12, 1),
-        )
-    assert late == []
+        # The fixture is dated 2026-11-30: one day before `since` is inside the default 1-day overlap (an item
+        # posted late on the UTC day before a UTC+8 morning run), two days is not.
+        assert fetch_one(feed, http, date(2026, 12, 1)) != []
+        assert fetch_one(feed, http, date(2026, 12, 2)) == []
+        assert fetch_one(feed.model_copy(update={"overlap_days": 0}), http, date(2026, 12, 1)) == []
 
 
 def test_dead_host_fails_without_retries(monkeypatch):

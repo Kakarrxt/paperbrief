@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 import feedparser
 import httpx
@@ -38,6 +38,9 @@ def _parse(content: bytes):
 
 def rss(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     parsed = _parse(net.get(http, feed.url or "").content)
+    # Entry dates are UTC days and `since` is a local day, and journals list items late: keep an overlap, as the
+    # API fetchers do. Papers already seen are dropped later.
+    since = since - timedelta(days=feed.overlap_days)
     out = []
     for e in parsed.entries:
         link = e.get("link", "")
