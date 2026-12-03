@@ -2,7 +2,7 @@
 # Add secrets in Settings > Secrets and variables > Actions (only the ones your config uses).
 # The CLI providers (claude-cli, codex-cli) need an interactive login, so use a litellm provider here.
 # The workflow commits the run state (abstracts of held papers, digests waiting to be sent): keep the repository private.
-# To try a release candidate, use: pip install --pre "paperbrief[api,pdf]"
+# To try a release candidate, pin it: pip install "paperbrief[api,pdf]==1.0.0rc1"
 name: PaperBrief
 
 on:
@@ -41,14 +41,17 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PAPERBRIEF_CONTACT_EMAIL: ${{ secrets.PAPERBRIEF_CONTACT_EMAIL }}
         run: paperbrief run --config paperbrief.yaml --force
-      # Runs after a failed run too: the state file holds the outbox and the papers already sent,
-      # so the next run retries only what failed and never sends a digest twice.
+      # Runs after a failed or cancelled run too: the state file holds the outbox and the papers already
+      # handled, so the next run retries only what failed instead of briefing and sending everything again.
       - name: Save the run state (and keep the schedule alive)
-        if: ${{ !cancelled() }}
+        if: ${{ always() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -f paperbrief-data/state/seen.sqlite ]; then git add -f paperbrief-data/state/seen.sqlite; fi
-          if [ -d digests ]; then git add digests; fi
+          data=$(paperbrief config --config paperbrief.yaml --data-dir)
+          notes=$(paperbrief config --config paperbrief.yaml --markdown-dir)
+          if [ -f "$data/state/seen.sqlite" ]; then git add -f "$data/state/seen.sqlite"; fi
+          if [ -n "$notes" ] && [ -d "$notes" ]; then git add "$notes"; fi
           git diff --cached --quiet || git commit -m "paperbrief: $(date -u +%F)"
+          git pull --rebase --autostash || true
           git push

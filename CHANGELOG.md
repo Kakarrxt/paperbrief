@@ -26,6 +26,17 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Example configs have their own field profiles and keywords.
 - Claude Code costs are labelled "API-equivalent".
 
+### Fixed (from the third external review)
+- Selected papers are held before the feed checkpoint moves, so a crash before the outbox entry cannot lose them.
+- State folders: the first config file to run owns `paperbrief-data` (recorded by file name, so moving the folder keeps it); other configs get `paperbrief-data-<file name>`. Nothing is copied between profiles.
+- A missing secret at retry time keeps the digest queued; each channel's destination is resolved once per attempt and used for both the check and the send; email destinations include the server.
+- A digest dropped after 10 days is saved as `<id> undelivered.html` and its papers stay seen; days off check the outbox under the run lock and report drops.
+- When every feed fails, papers held from earlier runs are still briefed and sent.
+- A paper with no usable score stays unscored and is held; edited briefs with wrong field types are ignored; malformed ids are skipped.
+- Old systemd units and Windows tasks are removed only when their command runs exactly this config.
+- `Retry-After` in the old asctime form and `NaN` no longer break a request. An outbox from a development build is set aside instead of failing.
+- The Windows lock test no longer reads the locked file. Lock errors other than contention are reported as such.
+
 ### Fixed (from the second external review)
 - The run lock is an OS file lock: released when a run ends, even after a crash, with no stale-lock race (and no 6-hour wait on Windows).
 - The first run after upgrading from 0.1.x gives every feed the old catch-up date, also a feed that fails on that run. Titles seen by 0.1.x are still recognised.
@@ -46,6 +57,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Files are read and written as UTF-8 on every OS. On Windows, the run lock no longer sends CTRL+C to check a process.
 
 ### Security
+- A host that does not resolve is refused by the public-address check (fail closed); the remaining DNS-rebinding window is documented.
+- The Markdown digest also escapes backslashes, backticks, `*` and `_`; IPv6 links stay valid.
+- `add` and `init --ai` scrub errors; `secret list` includes the keys of fallback models.
+- The Actions template reads the state and Markdown folders from the config, saves state after cancelled runs too, and rebases before pushing.
 - URLs from feed or paper text (landing pages, open PDFs, Unpaywall links) are fetched only if they, and every redirect, resolve to public addresses.
 - Every secret value PaperBrief has read (also keyring-only ones) is masked in logs, traces, failure notices and command output.
 - Feed and AI text in the Markdown digest is escaped.

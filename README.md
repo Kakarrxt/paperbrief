@@ -25,7 +25,7 @@ journals + preprints → new papers → keyword filter → AI score 0-10 → AI 
 - **Your choice of AI for each step.** Claude Code or Codex CLI use your subscription, with no API key. Or use OpenAI, Anthropic, Gemini, OpenRouter, or Ollama (free and local) through LiteLLM. Pick the model and effort per step.
 - **Briefs for you, not a generic abstract.** They are grounded in your profile, use the full text when the paper is legally open, and are honest about weak evidence.
 - **Runs itself.** Schedules for macOS, Linux, Windows or GitHub Actions, with safe retries, budgets and catch-up after a missed day.
-- **Private by design.** Your profile, keys and history stay on your machine or in your own repo.
+- **Private by design.** No server and no telemetry. Keys and history stay on your machine or in your own repo; your profile and the papers go only to the AI provider you choose.
 
 ---
 
@@ -187,7 +187,7 @@ The email is built to read well on phones and in Outlook. It has an overview, a 
 
 ## How it works
 
-1. **Fetch** every feed in parallel, each from its own last good fetch. One failing feed never stops a run, and it catches up once it works again. arXiv is fetched politely: one request at a time, 3 seconds apart.
+1. **Fetch** every feed in parallel, each from its own last good fetch. One failing feed never stops a run, and it catches up once it works again, as far as the source allows (date-based APIs can look back; RSS and arXiv feeds list only recent items). arXiv is fetched politely: one request at a time, 3 seconds apart.
 2. **Drop papers already handled.** A local store keys papers by DOI, arXiv ID and title, so a preprint and its journal version count once. Papers held from an earlier run come back here.
 3. **Keyword filter** the high-volume feeds, with no AI: your keywords, followed authors and excluded words.
 4. **Score** each candidate 0–10 with the `rank` model. Keep scores at or above `selection.min_score`.

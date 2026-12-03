@@ -17,7 +17,7 @@ With `catch_up: true` (the default), each feed is fetched from its own last succ
 
 | Feed type | After a missed day |
 |---|---|
-| bioRxiv/medRxiv, OpenAlex, Crossref, PubMed | Full catch-up: these APIs are queried by date |
+| bioRxiv/medRxiv, OpenAlex, Crossref, PubMed | Catch-up by date, up to the feed's `max_items` (1,000 by default; PubMed at most 9,999); a feed cut at the cap is named in the digest |
 | Journal RSS | Only what the feed still lists (often the last 20 to 100 items) |
 | arXiv RSS | Only today's announcements: missed days are not in the feed. Add an OpenAlex or Crossref feed if every arXiv paper matters |
 | Hugging Face trending | Only today's list |
@@ -55,5 +55,5 @@ One weekly task per time, named `PaperBrief <id> HHMM`, running `python -m paper
 4. Edit the `cron:` line. It uses **UTC**: 07:00 at UTC+8 is `0 23 * * *` on the day before.
 
 How it behaves:
-- The workflow commits the run state, `paperbrief-data/state/seen.sqlite`, back to the repository after every run, also after a failed one. It holds the papers already sent, the feed checkpoints, held papers and any digest still waiting in the outbox, so each paper is sent once and a failed channel is retried alone. That daily commit also keeps the schedule alive: GitHub pauses scheduled workflows in repositories with no activity for 60 days.
+- The workflow commits the run state, `paperbrief-data/state/seen.sqlite`, back to the repository after every run, also after a failed one. It holds the papers already handled, the feed checkpoints, held papers (with their abstracts) and any digest still waiting in the outbox, so a paper is not put in a new digest twice and a failed channel is retried alone. The step reads the state and Markdown folders from your config (`paperbrief config --data-dir`). That daily commit also keeps the schedule alive: GitHub pauses scheduled workflows in repositories with no activity for 60 days.
 - The CLI providers (`claude-cli`, `codex-cli`) need an interactive login, so on GitHub Actions use a `litellm` provider with an API key.

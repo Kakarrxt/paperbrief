@@ -105,7 +105,7 @@ Optional environment variables:
 
 ## `budget`
 
-Caps per run: `max_calls`, `max_tokens`, `max_usd` (`0` = no cap; `max_usd` only works with providers that report cost). Each call is checked before it starts, and calls already running count against the cap, so parallel briefs cannot pass `max_calls`. Token and dollar caps count running calls at the average so far, so a single long answer can still go a little over. At a cap, scoring stops, unbriefed papers keep their abstract, unscored papers are held for the next run, and the digest is still sent.
+Caps per run: `max_calls`, `max_tokens`, `max_usd` (`0` = no cap; `max_usd` only works with providers that report cost). Each call is checked before it starts, and calls already running count against the cap, so parallel briefs cannot pass `max_calls`. Token and dollar caps count running calls at the average so far; before the first call ends that average is zero, so with parallel briefs the token and dollar caps can be passed by the calls already running (up to `parallel` calls). Treat them as soft limits. At a cap, scoring stops, unbriefed papers keep their abstract, unscored papers are held for the next run, and the digest is still sent.
 
 ## `schedule`
 
@@ -141,7 +141,7 @@ A channel that fails is retried by the next runs (for 3 days) from the outbox, a
 | `network.contact_email_env` | `PAPERBRIEF_CONTACT_EMAIL` | The variable that holds your contact email for polite API use |
 | `network.wait_minutes` | `180` | How long to wait for the network after wake-up |
 | `network.timeout` | `60` | HTTP timeout in seconds |
-| `storage.data_dir` | `paperbrief-data` | Run state, logs, traces and HTML copies (relative to the config). A config with another file name, such as `lab.yaml`, gets `paperbrief-data-lab`, so configs in one folder never share state |
+| `storage.data_dir` | `paperbrief-data` | Run state, logs, traces and HTML copies (relative to the config). The first config file to run in a folder owns `paperbrief-data`; any other config there gets its own `paperbrief-data-<file name>`, so two profiles never share state. Set it explicitly only to give one config one folder; two configs must not share it |
 | `storage.trace_keep_days` | `14` | Days to keep AI call traces; `0` keeps none |
 | `storage.trace_content` | `false` | `true` adds the full prompts (your profile, paper text) and answers to each trace |
 

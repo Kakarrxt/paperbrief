@@ -17,6 +17,7 @@ Start with `paperbrief doctor` (add `--feeds` to test every source); it also giv
 | `another run holds … run.lock` | Another run of this config is active | Wait for it. The lock is an OS file lock: it is released the moment that run ends, even after a crash |
 | `not delivered: email: …; the next run sends it again` | A channel failed | Fix the cause (password, webhook); the next run sends the waiting digest to that channel only |
 | A Claude Code or Codex setup needs an extra variable | The CLIs get a minimal environment | Name it in `PAPERBRIEF_PASS_ENV` |
+| `a digest could not be sent to … for 10 days; it is saved as …` | A channel kept failing | Open the saved file; fix the channel (`paperbrief doctor`) |
 | `feed X has failed N runs in a row` | A feed is down or moved | `paperbrief doctor --feeds`; disable it with `sources.disable` |
 | Nothing arrives on schedule | Laptop asleep, macOS privacy block, or not installed | `paperbrief schedule status`; see [scheduling.md](scheduling.md) |
 | `today (sat) is not a scheduled day` | Expected | Use `--force`, or change `schedule.days` |
