@@ -134,3 +134,14 @@ def test_site_index_keeps_history(tmp_path):
     runner.run(st, force=True)
     items = json.loads((tmp_path / "site" / "digests.json").read_text())
     assert items[0]["file"].endswith(".html")
+
+
+def test_papers_over_the_cap_stay_unseen(tmp_path):
+    st = load(tmp_path)
+    st.config.interests.max_candidates = 1
+    assert runner.run(st, force=True) == 0
+    store = Store(st.data_dir / "state" / "seen.sqlite")
+    first = store.count()
+    st.config.interests.max_candidates = 300
+    assert runner.run(st, force=True) == 0
+    assert store.count() > first

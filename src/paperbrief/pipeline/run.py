@@ -97,8 +97,17 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         raw, errors = sources.fetch_all(st.feeds, since, st.config.network.timeout)
         new = [p for p in select.dedupe(raw) if not store.is_seen(p)]
         stage = "prefilter"
-        candidates = select.prefilter(new, st.config.interests)
+        candidates, overflow = select.split(new, st.config.interests)
         log.info("fetched %d, new %d, candidates %d", len(raw), len(new), len(candidates))
+        # Overflow that matched a keyword or author stays unseen for the next run. Overflow with no match
+        # (unfiltered feeds) is dropped, or a feed that always lists the same papers would return them forever.
+        held = {id(p) for p in overflow if p.matched}
+        if overflow:
+            log.info(
+                "over interests.max_candidates: %d matching papers kept for the next run, %d unmatched papers skipped",
+                len(held),
+                len(overflow) - len(held),
+            )
         stage = "abstracts"
         _enrich(candidates)
         stage = "score"
@@ -135,7 +144,7 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
             if failed:
                 raise deliver.DeliveryError("; ".join(failed))
         if not dry_run:
-            store.mark_seen(new)
+            store.mark_seen([p for p in new if id(p) not in held])
             store.set("last_success", today.isoformat())
         log.info("done: %d papers", len(selected))
         return 0
