@@ -52,10 +52,14 @@ def test_not_a_scheduled_day(tmp_path):
 
 
 def test_failing_feed_still_delivers(tmp_path):
-    feeds = '  feeds:\n    - {name: Bad, type: rss, url: "https://broken.test/x"}\n    - {name: Good, type: rss, url: "https://example.test/nature.rss"}'
+    feeds = (
+        '  feeds:\n    - {name: Bad, type: rss, url: "https://broken.test/x"}\n'
+        '    - {name: Good, type: rss, url: "https://example.test/nature.rss", skip_url_contains: ["/articles/d4"]}'
+    )
     st = load(tmp_path, feeds=feeds)
-    assert runner.run(st, force=True) == 0
-    assert "feed failed: Bad" in next((tmp_path / "digests").glob("*.md")).read_text()
+    assert runner.run(st, force=True, since=date(2026, 11, 29)) == 0
+    md = next((tmp_path / "digests").glob("*.md")).read_text()
+    assert "feed failed: Bad" in md and "10.1038/s41586-099-00001-1" in md
 
 
 def test_budget_cap_still_delivers(tmp_path):
