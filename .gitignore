@@ -1,0 +1,43 @@
+# Secrets and personal config (never commit)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+paperbrief.yaml
+!examples/*.yaml
+profile.md
+!examples/profile-example.md
+
+# Run data
+state/
+logs/
+out/
+digests/
+site/
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+paperbrief-data/
+
+# Local leak-gate patterns (never commit)
+.private-patterns
