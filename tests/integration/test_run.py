@@ -212,3 +212,29 @@ def test_quiet_day_says_why(tmp_path):
     assert runner.run(st, force=True) == 0
     log_text = (st.data_dir / "logs" / f"{date.today().isoformat()}.log").read_text()
     assert "no new papers since the last run" in log_text
+
+
+def test_one_failed_scoring_batch_does_not_stop_the_run(tmp_path, monkeypatch):
+    import pytest
+
+    from paperbrief.llm.core import Ledger
+    from paperbrief.models import Paper
+    from paperbrief.pipeline import ai
+
+    st = load(tmp_path)
+    st.stages["rank"].batch_size = 2
+    real_ask = ai.ask
+
+    def flaky(stage, ledger, system, prompt, schema, label="call"):
+        if label.startswith("rank papers 1-"):
+            raise RuntimeError("bad answer")
+        return real_ask(stage, ledger, system, prompt, schema, label)
+
+    monkeypatch.setattr(ai, "ask", flaky)
+    papers = [Paper(title=f"Paper {i}", url="u", source="s", venue="v") for i in range(4)]
+    kept = ai.rank(papers, st, Ledger(), floor=0)
+    assert {p.title for p in kept} >= {"Paper 2", "Paper 3"}
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
+    with pytest.raises(RuntimeError, match="every scoring batch failed"):
+        ai.rank(papers, st, Ledger(), floor=0)
+

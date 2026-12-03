@@ -101,7 +101,9 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
     system = _fill(prompt_file(st, "rank.md"), st)
     by_id = {f"p{i}": p for i, p in enumerate(papers)}
     ids = list(by_id)
+    batches, failed = 0, 0
     for start in range(0, len(ids), stage.batch_size):
+        batches += 1
         chunk = ids[start : start + stage.batch_size]
         items = [
             {"id": i, "title": by_id[i].title, "venue": by_id[i].venue, "abstract": by_id[i].abstract[:1500]}
@@ -120,13 +122,24 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
         except BudgetExceeded as exc:
             log.warning("%s; unscored papers are skipped", exc)
             break
+        except AuthError:
+            raise
+        except Exception as exc:
+            failed += 1
+            log.warning("%s failed twice (%s); these %d papers stay unscored", label, exc, len(chunk))
+            continue
         for row in answer.get("papers", []):
             p = by_id.get(row.get("id"))
             if p is not None:
-                p.score = int(row.get("score", 0))
+                try:
+                    p.score = max(0, min(10, int(row.get("score", 0))))
+                except (TypeError, ValueError):
+                    p.score = 0
                 p.group = row.get("group") if row.get("group") in GROUPS else "wildcard"
                 p.reason = row.get("reason", "")
         log.info("scored %d/%d", min(start + stage.batch_size, len(ids)), len(ids))
+    if batches and failed == batches:
+        raise RuntimeError(f"every scoring batch failed ({failed}); check the rank model with `paperbrief doctor`")
     cut = st.config.selection.min_score if floor is None else floor
     keep = sorted((p for p in papers if p.score >= cut), key=lambda p: (p.score, p.prefilter_score), reverse=True)
     cap = st.config.selection.max_papers
