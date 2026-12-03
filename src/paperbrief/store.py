@@ -55,7 +55,7 @@ def _runs_paperbrief(pid: int) -> bool | None:
     except PermissionError:
         pass
     try:
-        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=10)
+        out = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return None
     # After a crash and reboot the PID may belong to an unrelated process; that must not hold the lock.
