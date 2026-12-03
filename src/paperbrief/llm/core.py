@@ -34,9 +34,10 @@ AUTH_WORDS = ("log in", "login", "authenticat", "oauth", "not signed in", "unaut
 class Ledger:
     """Counts calls, tokens and cost per engine; enforces the budget; writes the per-call trace."""
 
-    def __init__(self, budget: Budget | None = None, trace_dir: Path | None = None):
+    def __init__(self, budget: Budget | None = None, trace_dir: Path | None = None, content: bool = False):
         self.budget = budget or Budget()
         self.trace_dir = trace_dir
+        self.content = content
         self.usage: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._n = itertools.count(1)
@@ -76,7 +77,7 @@ class Ledger:
             return
         self.trace_dir.mkdir(parents=True, exist_ok=True)
         name = f"{next(self._n):03d}-{re.sub(r'[^a-z0-9]+', '-', label.lower()).strip('-')[:60]}.json"
-        record = {
+        record: dict = {
             "label": label,
             "provider": stage.provider,
             "model": stage.model,
@@ -84,10 +85,10 @@ class Ledger:
             "seconds": round(seconds, 1),
             "tokens": tokens,
             "error": error or None,
-            "answer": answer,
-            "system_prompt": system,
-            "user_prompt": prompt,
         }
+        if self.content:
+            # Prompts hold the profile and paper text; written only when storage.trace_content is true.
+            record.update({"answer": answer, "system_prompt": system, "user_prompt": prompt})
         (self.trace_dir / name).write_text(json.dumps(record, indent=2, ensure_ascii=False))
 
 

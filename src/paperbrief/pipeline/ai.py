@@ -15,6 +15,7 @@ from paperbrief.models import Paper
 from paperbrief.pipeline import fulltext
 
 log = logging.getLogger(__name__)
+DETAIL = {"detail": True}  # progress lines: log file only, unless -v
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 UNSCORED = -1  # below every floor: a paper the AI never scored is never selected, and the run keeps it unseen
 GROUPS = ["your-field", "methods-from-elsewhere", "adjacent-fields", "reviews-and-perspectives", "wildcard"]
@@ -142,7 +143,7 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
                 hit.score = 0
             hit.group = row.get("group") if row.get("group") in GROUPS else "wildcard"
             hit.reason = row.get("reason", "")
-        log.info("scored %d/%d", min(start + stage.batch_size, len(ids)), len(ids))
+        log.info("scored %d/%d", min(start + stage.batch_size, len(ids)), len(ids), extra=DETAIL)
     if batches and failed == batches:
         raise RuntimeError(f"every scoring batch failed ({failed}); check the rank model with `paperbrief doctor`")
     cut = st.config.selection.min_score if floor is None else floor
@@ -191,7 +192,7 @@ def brief_all(papers: list[Paper], st: Settings, ledger: Ledger) -> None:
                 f.result()
             except BudgetExceeded as exc:
                 log.warning("%s; remaining papers keep their abstract", exc)
-            log.info("briefed %d/%d", i, len(papers))
+            log.info("briefed %d/%d", i, len(papers), extra=DETAIL)
 
 
 def edit_all(papers: list[Paper], st: Settings, ledger: Ledger) -> list[str]:

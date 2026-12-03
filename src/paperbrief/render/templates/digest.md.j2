@@ -4,7 +4,7 @@
 - [ ] save — [{{ p.title }}]({{ p.link }}) · {{ p.venue }} · score {{ p.score }}
 {% endif %}
 
-{{ p.venue }}{% if p.date %} · {{ p.date[:10] }}{% endif %} · score {{ p.score }}/10 · {{ p.read_level }}{% if p.brief.read_advice %} · **{{ p.brief.read_advice }}**{% endif %} · [paper]({{ p.link }}){% if p.pdf_url %} · [PDF]({{ p.pdf_url }}){% endif %}
+{{ p.venue }}{% if p.date %} · {{ p.date[:10] }}{% endif %} · score {{ p.score }}/10 · {{ p.read_level }}{% if p.brief.read_advice %} · **{{ p.brief.read_advice }}**{% endif %} · [paper]({{ p.link }}){% if p.pdf_link %} · [PDF]({{ p.pdf_link }}){% endif %}
 
 {% if p.brief %}
 

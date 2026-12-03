@@ -42,7 +42,7 @@
       {{ para(p.abstract[:1500]) }}
       {% endif %}
       <div style="{{ font }}font-size:15px;margin:16px 0 0 0;">
-        <a href="{{ p.link }}" style="color:{{ colour }};font-weight:700;text-decoration:none;">Open paper &rarr;</a>{% if p.pdf_url %}&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="{{ p.pdf_url }}" style="color:{{ colour }};font-weight:700;text-decoration:none;">PDF</a>{% endif %}
+        <a href="{{ p.link }}" style="color:{{ colour }};font-weight:700;text-decoration:none;">Open paper &rarr;</a>{% if p.pdf_link %}&nbsp;&nbsp;&middot;&nbsp;&nbsp;<a href="{{ p.pdf_link }}" style="color:{{ colour }};font-weight:700;text-decoration:none;">PDF</a>{% endif %}
       </div>
     </td></tr>
   </table>

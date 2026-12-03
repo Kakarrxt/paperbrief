@@ -60,4 +60,13 @@ class Paper:
             return f"https://doi.org/{self.doi}"
         if self.arxiv_id:
             return f"https://arxiv.org/abs/{self.arxiv_id}"
-        return self.url
+        return web_url(self.url)
+
+    @property
+    def pdf_link(self) -> str:
+        return web_url(self.pdf_url)
+
+
+def web_url(url: str) -> str:
+    """The URL if it is http(s), else empty: feed text must not become a javascript: or file: link."""
+    return url if url.lower().startswith(("https://", "http://")) else ""

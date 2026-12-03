@@ -54,8 +54,16 @@ class Feed(Strict):
     min_upvotes: int = 0
     top: int = 20
     overlap_days: int = 1
+    max_items: int = Field(default=1000, ge=1)
     venue: str | None = None
     enabled: bool = True
+
+    @field_validator("url")
+    @classmethod
+    def _http(cls, v: str | None) -> str | None:
+        if v is not None and not v.lower().startswith(("https://", "http://")):
+            raise ValueError(f"feed url '{v}' must start with https:// or http://")
+        return v
 
 
 class Sources(Strict):
@@ -191,6 +199,7 @@ class Network(Strict):
 class Storage(Strict):
     data_dir: str | None = None
     trace_keep_days: int = 14
+    trace_content: bool = False
 
 
 class Config(Strict):
