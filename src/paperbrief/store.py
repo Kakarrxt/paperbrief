@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
+import subprocess
 import time
 from datetime import date
 from pathlib import Path
@@ -40,14 +42,24 @@ class Store:
         return self.db.execute("SELECT COUNT(DISTINCT title) FROM seen").fetchone()[0]
 
 
-def _alive(pid: int) -> bool:
+# `paperbrief run`, `.../bin/paperbrief run` or `python -m paperbrief run`; not a path that merely contains the name.
+PAPERBRIEF_CMD = re.compile(r"(?:^|[\s/])paperbrief(?:\s|$)")
+
+
+def _runs_paperbrief(pid: int) -> bool | None:
+    """True if `pid` is a live PaperBrief process, False if not, None if this cannot be checked (no `ps`)."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
-        return True
-    return True
+        pass
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    # After a crash and reboot the PID may belong to an unrelated process; that must not hold the lock.
+    return bool(PAPERBRIEF_CMD.search(out.stdout))
 
 
 class RunLock:
@@ -75,7 +87,9 @@ class RunLock:
         except (OSError, ValueError):
             pid = 0
         if pid and pid != os.getpid():
-            return not _alive(pid)
+            running = _runs_paperbrief(pid)
+            if running is not None:
+                return not running
         return time.time() - self.path.stat().st_mtime >= self.max_age
 
     def __exit__(self, *exc):

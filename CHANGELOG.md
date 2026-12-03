@@ -14,7 +14,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A run where every feed fails now exits with an error and sends the failure notice, instead of reporting "no new papers".
 - A config named with `--config` or `PAPERBRIEF_CONFIG` must exist; PaperBrief no longer falls back to another config.
 - `schedule install|remove` for cron stops, with the crontab unchanged, when it cannot read the crontab.
-- The run lock records its owner; a live run is never taken over, and a run removes only its own lock.
+- The run lock records its owner. It holds only while that process is a running PaperBrief (so a reused PID after a reboot does not block runs); a live run is never taken over, and a run removes only its own lock.
 - Papers the AI did not score (failed batch, budget) stay unseen for the next run; scores count only for ids in their batch.
 - A malformed overview entry no longer stops delivery.
 - Non-Latin titles no longer collide as duplicates; one- and two-word titles (Editorial, Correction) are not used as an identity.

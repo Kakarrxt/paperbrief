@@ -71,10 +71,30 @@ def test_budget_cap_still_delivers(tmp_path):
 
 def test_lock_blocks_overlap(tmp_path):
     st = load(tmp_path)
-    import os
+    import subprocess
+    import sys
 
-    (st.dir("state") / "run.lock").write_text(str(os.getppid()))
-    assert runner.run(st, force=True) == 4
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "paperbrief", "run"])
+    try:
+        (st.dir("state") / "run.lock").write_text(str(owner.pid))
+        assert runner.run(st, force=True) == 4
+    finally:
+        owner.kill()
+        owner.wait()
+
+
+def test_lock_held_by_an_unrelated_process_is_replaced(tmp_path):
+    import subprocess
+    import sys
+
+    st = load(tmp_path)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        (st.dir("state") / "run.lock").write_text(str(other.pid))
+        assert runner.run(st, force=True) == 0
+    finally:
+        other.kill()
+        other.wait()
 
 
 def test_lock_of_a_dead_process_is_replaced(tmp_path):
