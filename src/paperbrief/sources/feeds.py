@@ -1,0 +1,92 @@
+"""RSS/Atom journal feeds, arXiv RSS and Hugging Face trending papers."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import feedparser
+import httpx
+
+from paperbrief import net
+from paperbrief.config.schema import Feed
+from paperbrief.models import ARXIV_ID, Paper
+from paperbrief.sources.common import authors_from, doi_from, nature_doi, text
+
+
+def rss(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
+    parsed = feedparser.parse(net.get(http, feed.url or "").content)
+    out = []
+    for e in parsed.entries:
+        link = e.get("link", "")
+        if any(s in link for s in feed.skip_url_contains):
+            continue
+        doi = doi_from(e.get("prism_doi", ""), e.get("dc_identifier", ""), e.get("id", ""), link) or nature_doi(link)
+        out.append(
+            Paper(
+                title=text(e.get("title")),
+                url=link,
+                source=feed.name,
+                venue=feed.venue or feed.name,
+                abstract=text(e.get("summary")),
+                authors=authors_from(e.get("authors")),
+                date=(e.get("published") or e.get("updated") or "")[:16],
+                doi=doi,
+                always_pass=not (feed.filter if feed.filter is not None else False),
+            )
+        )
+    return out
+
+
+def arxiv(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
+    url = feed.url or "https://rss.arxiv.org/rss/" + "+".join(feed.categories)
+    parsed = feedparser.parse(net.get(http, url).content)
+    out = []
+    for e in parsed.entries:
+        if e.get("arxiv_announce_type", "new") not in ("new", "cross"):
+            continue
+        m = ARXIV_ID.search(e.get("link", ""))
+        if not m:
+            continue
+        aid = m.group(1)
+        desc = e.get("summary", "")
+        abstract = desc.split("Abstract:", 1)[1] if "Abstract:" in desc else desc
+        out.append(
+            Paper(
+                title=text(e.get("title")),
+                url=f"https://arxiv.org/abs/{aid}",
+                source=feed.name,
+                venue="arXiv " + ", ".join(t.get("term", "") for t in e.get("tags", [])[:3]),
+                abstract=text(abstract),
+                authors=authors_from(e.get("authors")),
+                date=date.today().isoformat(),
+                arxiv_id=aid,
+                pdf_url=f"https://arxiv.org/pdf/{aid}",
+                always_pass=not (feed.filter if feed.filter is not None else True),
+            )
+        )
+    return out
+
+
+def huggingface(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
+    items = net.get(http, feed.url or "https://huggingface.co/api/daily_papers").json()
+    items = [i for i in items if int(i.get("paper", {}).get("upvotes", 0) or 0) >= feed.min_upvotes]
+    items.sort(key=lambda i: int(i["paper"].get("upvotes", 0) or 0), reverse=True)
+    out = []
+    for i in items[: feed.top]:
+        p = i["paper"]
+        aid = p["id"]
+        out.append(
+            Paper(
+                title=text(p.get("title")),
+                url=f"https://arxiv.org/abs/{aid}",
+                source=feed.name,
+                venue=f"arXiv (Hugging Face trending, {p.get('upvotes', 0)} upvotes)",
+                abstract=text(p.get("summary")),
+                authors=[a.get("name", "") for a in p.get("authors", [])],
+                date=(p.get("publishedAt") or "")[:10],
+                arxiv_id=aid,
+                pdf_url=f"https://arxiv.org/pdf/{aid}",
+                always_pass=not (feed.filter if feed.filter is not None else False),
+            )
+        )
+    return out
