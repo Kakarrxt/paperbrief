@@ -1,7 +1,6 @@
 import json
 from datetime import date
 
-from paperbrief import deliver
 from paperbrief.cli import main
 from paperbrief.config import loader
 from paperbrief.pipeline import run as runner
@@ -108,20 +107,6 @@ def test_lock_of_a_dead_process_is_replaced(tmp_path):
     assert not (st.dir("state") / "run.lock").exists()
 
 
-def test_delivery_failure_is_not_marked_seen(tmp_path, monkeypatch):
-    st = load(tmp_path)
-    st.config.delivery.email.enabled = True
-    st.config.delivery.email.sender = "a@example.com"
-    st.config.delivery.email.to = ["b@example.com"]
-    sent = []
-    monkeypatch.setattr(
-        deliver, "send_email", lambda *a, **k: (_ for _ in ()).throw(deliver.DeliveryError("smtp down"))
-    )
-    monkeypatch.setattr(deliver, "send_chat", lambda st, body: sent.append(body) or [])
-    assert runner.run(st, force=True) == 1
-    assert Store(st.data_dir / "state" / "seen.sqlite").get("last_success") is None
-
-
 def test_cli_init_non_interactive_then_preview(tmp_path, capsys):
     try:
         main(["init", "--dir", str(tmp_path), "--non-interactive", "--preset", "mock", "--packs", "ml"])
@@ -162,7 +147,7 @@ def test_add_command(tmp_path, monkeypatch):
         main(["add", "--config", str(path), "--dry-run", "a1", "a2"])
     except SystemExit as e:
         assert e.code == 0
-    page = next((tmp_path / "paperbrief-data" / "out").glob("* added.html")).read_text()
+    page = next((tmp_path / "paperbrief-data" / "out").glob("* added preview.html")).read_text()
     assert "Added a1" in page and "Added a2" in page
     assert not (tmp_path / "digests").exists()
 
@@ -238,7 +223,7 @@ def test_add_keeps_the_daily_preview_and_site(tmp_path, monkeypatch):
     site = (tmp_path / "site" / "index.html").read_text()
     assert run_cli(["add", "--config", str(tmp_path / "paperbrief.yaml"), "--dry-run", "a1"]) == 0
     assert (st.data_dir / "out" / f"{day}.html").read_text() == daily
-    assert "Added a1" in (st.data_dir / "out" / f"{day} added.html").read_text()
+    assert "Added a1" in (st.data_dir / "out" / f"{day} added preview.html").read_text()
     assert (tmp_path / "site" / "index.html").read_text() == site
 
 
@@ -340,7 +325,7 @@ def test_rank_ignores_ids_from_other_batches(tmp_path, monkeypatch):
 def test_preview_writes_no_markdown_or_site(tmp_path):
     st = load(tmp_path)
     assert runner.run(st, dry_run=True, force=True) == 0
-    assert (st.data_dir / "out" / f"{date.today().isoformat()}.html").exists()
+    assert (st.data_dir / "out" / f"{date.today().isoformat()} preview.html").exists()
     assert not (tmp_path / "digests").exists() and not (tmp_path / "site").exists()
 
 

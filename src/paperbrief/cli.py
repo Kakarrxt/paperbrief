@@ -8,7 +8,6 @@ import json
 import shutil
 import subprocess
 import sys
-import time
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -380,13 +379,13 @@ def cmd_run(args, dry_run: bool = False) -> int:
 
 
 def cmd_preview(args) -> int:
+    from paperbrief.pipeline import run as runner
+
     args.dry_run, args.force = True, True
-    started = time.time()
     code = cmd_run(args, dry_run=True)
     if code == 0:
-        page = loader.load(getattr(args, "config", None)).dir("out") / f"{date.today().isoformat()}.html"
-        if page.exists() and page.stat().st_mtime >= started:
-            print(f"\nPreview written (nothing sent): {page}")
+        if runner.last_html:
+            print(f"\nPreview written (nothing sent): {runner.last_html}")
         else:
             print("\nNo preview today: no paper was selected (nothing new, or nothing reached selection.min_score).")
     return code
@@ -397,7 +396,7 @@ def cmd_add(args) -> int:
     from paperbrief.pipeline import ai
     from paperbrief.pipeline import run as runner
     from paperbrief.sources.resolve import resolve
-    from paperbrief.store import Store
+    from paperbrief.store import RunLock, Store
 
     st = _settings(args)
     runner.setup_logging(st, args.verbose)
@@ -405,9 +404,12 @@ def cmd_add(args) -> int:
     if args.file:
         ids += [
             ln.split("#", 1)[0].strip()
-            for ln in Path(args.file).read_text().splitlines()
+            for ln in Path(args.file).read_text(encoding="utf-8").splitlines()
             if ln.split("#", 1)[0].strip()
         ]
+    if not ids:
+        print("Give at least one DOI, arXiv ID or title:<words>, or --file.")
+        return 1
     papers, failed = [], []
     with net.client() as http:
         for i in ids:
@@ -434,10 +436,21 @@ def cmd_add(args) -> int:
         glance,
     )
     ctx["added"] = True
-    done, errs = deliver.deliver(st, ctx, args.dry_run)
-    print("delivered:", ", ".join(done), *(["errors: " + "; ".join(errs)] if errs else []))
-    if not args.dry_run:
-        Store(st.dir("state") / "seen.sqlite").mark_seen(ranked)
+    if args.dry_run:
+        done, errs = deliver.write_local(st, ctx, dry_run=True), list[str]()
+    else:
+        try:
+            # The lock keeps a scheduled run and `add` from sending or marking at the same time.
+            with RunLock(st.dir("state") / "run.lock"):
+                done, errs = deliver.publish(st, Store(st.dir("state") / "seen.sqlite"), ctx, ranked)
+        except RuntimeError as exc:
+            if "another run holds" not in str(exc):
+                raise
+            print("A scheduled run is active; try again when it ends.")
+            return 4
+    print("delivered:", ", ".join(done))
+    if errs:
+        print("not delivered: " + "; ".join(errs) + " (the next scheduled run sends it again)")
     return 1 if errs else 0
 
 

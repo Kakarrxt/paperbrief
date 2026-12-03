@@ -8,6 +8,7 @@ import sys
 import traceback
 from collections import Counter
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from paperbrief import deliver, net, render, sources
 from paperbrief.config.loader import Settings
@@ -15,7 +16,7 @@ from paperbrief.llm.core import AuthError, Ledger
 from paperbrief.models import Paper
 from paperbrief.pipeline import ai, fulltext, select
 from paperbrief.secrets import ScrubFilter
-from paperbrief.store import RunLock, Store
+from paperbrief.store import PENDING_DAYS, PENDING_TRIES, RunLock, Store
 
 log = logging.getLogger("paperbrief")
 DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -25,31 +26,48 @@ class FetchFailed(RuntimeError):
     """No feed answered: a network or config problem, reported without a traceback."""
 
 
+class Detail(logging.Filter):
+    """Keeps per-feed and progress lines (logged with extra=DETAIL) out of the console; the log file has them."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not getattr(record, "detail", False)
+
+
+DETAIL = {"detail": True}
+FIRST_RUN_DAYS = 7
+MAX_CATCH_UP_DAYS = 30
+last_html: Path | None = None
+
+
 def setup_logging(st: Settings, verbose: bool = False) -> None:
     path = st.dir("logs") / f"{date.today().isoformat()}.log"
     root = logging.getLogger()
     for h in list(root.handlers):
         root.removeHandler(h)
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-        handlers=[logging.FileHandler(path), logging.StreamHandler(sys.stdout)],
-    )
-    for h in logging.getLogger().handlers:
+    file, console = logging.FileHandler(path, encoding="utf-8"), logging.StreamHandler(sys.stdout)
+    file.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    console.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%H:%M:%S"))
+    if not verbose:
+        console.addFilter(Detail())
+    for h in (file, console):
         h.addFilter(ScrubFilter())
+        root.addHandler(h)
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("LiteLLM").setLevel(logging.WARNING)
 
 
 def ledger_for(st: Settings) -> Ledger:
     root = st.dir("logs") / "trace"
-    cutoff = datetime.now().timestamp() - st.config.storage.trace_keep_days * 86400
+    keep = st.config.storage.trace_keep_days
+    cutoff = datetime.now().timestamp() - keep * 86400
     for old in root.glob("*"):
         if old.is_dir() and old.stat().st_mtime < cutoff:
             shutil.rmtree(old, ignore_errors=True)
-    if st.config.storage.trace_keep_days <= 0:
+    if keep <= 0:
         return Ledger(st.config.budget, None)
-    return Ledger(st.config.budget, root / f"{datetime.now():%Y-%m-%d %H%M%S}")
+    trace = root / f"{datetime.now():%Y-%m-%d %H%M%S}"
+    return Ledger(st.config.budget, trace, content=st.config.storage.trace_content)
 
 
 def scheduled_today(st: Settings, today: date) -> bool:
@@ -73,6 +91,26 @@ def analyse(st: Settings, ledger: Ledger, selected: list[Paper]) -> tuple[dict, 
     return ai.overview(selected, st, ledger), notes
 
 
+def windows(st: Settings, store: Store, today: date, since: date | None = None) -> dict[str, date]:
+    """The start date of each feed's window: its last successful fetch (catch-up), else a default window."""
+    if since is not None:
+        return {f.name: since for f in st.feeds}
+    sch = st.config.schedule
+    default = today - timedelta(days=7 if sch.frequency == "weekly" else 2)
+    first = today - timedelta(days=max(FIRST_RUN_DAYS, (today - default).days))
+    floor = today - timedelta(days=MAX_CATCH_UP_DAYS)
+    out = {}
+    for f in st.feeds:
+        last = store.feed_since(f.name)
+        if not sch.catch_up:
+            out[f.name] = default
+        elif last is None:
+            out[f.name] = first
+        else:
+            out[f.name] = max(last, floor)
+    return out
+
+
 def run(st: Settings, dry_run: bool = False, force: bool = False, since: date | None = None) -> int:
     today = date.today()
     if not force and not scheduled_today(st, today):
@@ -90,33 +128,67 @@ def run(st: Settings, dry_run: bool = False, force: bool = False, since: date | 
         raise
 
 
+def _feed_notes(store: Store, errors: dict[str, str]) -> list[str]:
+    notes = []
+    for name, err in errors.items():
+        streak, since = store.feed_streak(name)
+        if streak + 1 >= 3:
+            notes.append(
+                f"feed {name} has failed {streak + 1} runs in a row (since {since}): {err}; "
+                "check it with `paperbrief doctor --feeds`"
+            )
+        else:
+            notes.append(f"feed failed: {name}: {err}")
+    return notes
+
+
 def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
+    global last_html
+    last_html = None
+    net.set_contact_env(st.config.network.contact_email_env)
     if not net.wait_for_network(st.config.network.wait_minutes):
         log.error("no network; giving up until the next run")
         return 3
     store = Store(st.dir("state") / "seen.sqlite")
-    last = store.get("last_success")
-    if since is None:
-        default = today - timedelta(days=7 if st.config.schedule.frequency == "weekly" else 2)
-        since = date.fromisoformat(last) if (last and st.config.schedule.catch_up) else default
+    failed_delivery: list[str] = []
+    if not dry_run:
+        resent, old_errors = deliver.retry_outbox(st, store)
+        if resent:
+            log.info("sent an earlier digest: %s", ", ".join(resent))
+        failed_delivery += old_errors
+    starts = windows(st, store, today, since)
     ledger = ledger_for(st)
     if ledger.trace_dir:
-        log.info("trace of every AI call: %s", ledger.trace_dir)
+        log.info("trace of every AI call: %s", ledger.trace_dir, extra=DETAIL)
     stage = "fetch"
+    new: list[Paper] = []
+    to_hold: list[Paper] = []
     try:
-        raw, errors = sources.fetch_all(st.feeds, since, st.config.network.timeout)
+        held_back, expired = ([], 0) if dry_run else store.pending()
+        if expired:
+            log.info("%d held papers were dropped after %d days or %d runs", expired, PENDING_DAYS, PENDING_TRIES)
+        raw, errors, capped = sources.fetch_all(st.feeds, starts, st.config.network.timeout)
         if st.feeds and len(errors) == len(st.feeds):
-            raise FetchFailed("every feed failed: " + "; ".join(errors))
-        new = [p for p in select.dedupe(raw) if not store.is_seen(p)]
+            raise FetchFailed("every feed failed: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
+        new = [p for p in select.dedupe(raw + held_back) if not store.is_seen(p)]
+        if held_back and not dry_run:
+            store.mark_seen([p for p in held_back if store.is_seen(p)])  # clears pending rows seen another way
         stage = "prefilter"
         candidates, overflow = select.split(new, st.config.interests)
-        log.info("fetched %d, new %d, candidates %d", len(raw), len(new), len(candidates))
-        # Overflow that matched a keyword or author stays unseen for the next run. Overflow with no match
+        log.info(
+            "fetched %d (+%d held from earlier runs), new %d, candidates %d",
+            len(raw),
+            len(held_back),
+            len(new),
+            len(candidates),
+        )
+        # Overflow that matched a keyword or author is held for the next run. Overflow with no match
         # (unfiltered feeds) is dropped, or a feed that always lists the same papers would return them forever.
         held = {id(p) for p in overflow if p.matched}
+        to_hold = candidates + [p for p in overflow if p.matched]
         if overflow:
             log.info(
-                "over interests.max_candidates: %d matching papers kept for the next run, %d unmatched papers skipped",
+                "over interests.max_candidates: %d matching papers held for the next run, %d unmatched papers skipped",
                 len(held),
                 len(overflow) - len(held),
             )
@@ -126,26 +198,32 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
         selected = ai.rank(candidates, st, ledger) if candidates else []
         unscored = [p for p in candidates if p.score == ai.UNSCORED]
         if unscored:
-            log.warning("%d candidates were not scored; they stay unseen for the next run", len(unscored))
+            log.warning("%d candidates were not scored; they are held for the next run", len(unscored))
             held |= {id(p) for p in unscored}
         for p in selected:
-            log.info("selected %2d/10 [%s] %s | %s", p.score, p.group, p.title[:90], p.reason)
+            log.info("selected %2d/10 [%s] %s | %s", p.score, p.group, p.title[:90], p.reason, extra=DETAIL)
         if candidates:
             spread = Counter(p.score for p in candidates)
             log.info(
-                "scores of all candidates: %s", ", ".join(f"{k}:{v}" for k, v in sorted(spread.items(), reverse=True))
+                "scores of all candidates: %s",
+                ", ".join(f"{k}:{v}" for k, v in sorted(spread.items(), reverse=True)),
+                extra=DETAIL,
             )
         stage = "brief"
         glance, notes = analyse(st, ledger, selected)
-        notes = [f"feed failed: {e}" for e in errors] + notes
+        notes = (
+            _feed_notes(store, errors)
+            + [f"feed {n} reached max_items; older items were skipped" for n in capped]
+            + notes
+        )
         if ledger.line():
             log.info("usage: %s", ledger.line())
             notes.append(f"AI usage: {ledger.line()}")
         stats = {"fetched": len(new), "candidates": len(candidates), "selected": len(selected)}
         stage = "deliver"
         if not selected and not st.config.delivery.send_empty:
-            if not raw:
-                log.info("the feeds listed no papers in the window from %s; nothing sent", since.isoformat())
+            if not raw and not held_back:
+                log.info("the feeds listed no papers in the windows from %s; nothing sent", min(starts.values()))
             elif not new:
                 log.info("no new papers: every fetched paper was already seen; nothing sent")
             elif not candidates:
@@ -162,12 +240,22 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
                 glance,
                 save_boxes=st.config.delivery.markdown.save_checkboxes,
             )
-            done, failed = deliver.deliver(st, ctx, dry_run)
+            if dry_run:
+                done = deliver.write_local(st, ctx, dry_run=True)
+            else:
+                done, errs = deliver.publish(st, store, ctx, selected)
+                failed_delivery += errs
+            last_html = Path(done[0].split(":", 1)[1])
             log.info("delivered: %s", ", ".join(done))
-            if failed:
-                raise deliver.DeliveryError("; ".join(failed))
         if not dry_run:
             store.mark_seen([p for p in new if id(p) not in held])
+            store.hold([p for p in new if id(p) in held])
+            store.record_feeds([f.name for f in st.feeds if f.name not in errors], errors, [f.name for f in st.feeds])
+        if failed_delivery:
+            log.error("not delivered: %s; the next run sends it again", "; ".join(failed_delivery))
+            deliver.notify_failure(st, "PaperBrief could not deliver", "\n".join(failed_delivery))
+            return 1
+        if not dry_run:
             store.set("last_success", today.isoformat())
         log.info("done: %d papers", len(selected))
         return 0
@@ -179,11 +267,13 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     except AuthError as exc:
         log.error("%s", exc)
         if not dry_run:
+            store.hold(to_hold)
             deliver.notify_failure(st, f"PaperBrief stopped at {stage}", str(exc))
         return 2
     except Exception as exc:
         log.exception("failed at %s", stage)
         if not dry_run:
+            store.hold(to_hold)
             deliver.notify_failure(
                 st,
                 f"PaperBrief failed at {stage}",
