@@ -239,6 +239,31 @@ def test_one_failed_scoring_batch_does_not_stop_the_run(tmp_path, monkeypatch):
     monkeypatch.setattr(ai, "ask", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
     with pytest.raises(RuntimeError, match="every scoring batch failed"):
         ai.rank(papers, st, Ledger(), floor=0)
+    # Answers that arrive but hold no usable score are a failed scoring step too, not a quiet day.
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": []})
+    with pytest.raises(RuntimeError, match="no scoring answer gave a usable score"):
+        ai.rank(papers, st, Ledger(), floor=0)
+
+
+def test_no_sources_fails_clearly(tmp_path, capsys):
+    from paperbrief.cli import main
+
+    path = write_config(tmp_path, feeds="  packs: []")
+    st = loader.load(str(path))
+    assert st.feeds == [] and runner.run(st, force=True) == 1
+    with pytest.raises(SystemExit) as code:
+        main(["doctor", "--config", str(path)])
+    assert code.value.code == 1 and "sources: FAIL" in capsys.readouterr().out
+
+
+def test_unusable_scores_fail_the_run(tmp_path, monkeypatch):
+    from paperbrief.pipeline import ai
+
+    st = load(tmp_path)
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [{"id": "nope", "score": 9}]})
+    assert runner.run(st, force=True) == 1
+    store = Store(st.data_dir / "state" / "seen.sqlite")
+    assert store.get("last_success") is None and store.pending(peek=True)
 
 
 def test_every_feed_failing_is_a_failed_run(tmp_path):

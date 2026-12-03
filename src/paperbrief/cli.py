@@ -314,6 +314,9 @@ def cmd_doctor(args) -> int:
         print(f"config: FAIL\n{e}")
         return 1
     print(f"config: ok ({st.path})\n  data dir: {st.data_dir}\n  sources: {len(st.feeds)} feeds")
+    if not st.feeds:
+        print("  sources: FAIL (no packs, journals or feeds; add some to the config)")
+        ok = False
     for name, s in st.stages.items():
         print(
             f"  {name:9} {s.provider:11} {s.model} (effort {s.effort})"
@@ -530,8 +533,14 @@ def cmd_add(args) -> int:
         return 1
     ledger = runner.ledger_for(st)
     try:
-        ranked = ai.rank(papers, st, ledger, floor=0)
-        glance, notes = runner.analyse(st, ledger, ranked)
+        try:
+            ranked = ai.rank(papers, st, ledger, floor=0)
+        except AuthError:
+            raise
+        except RuntimeError as exc:
+            print(scrub(str(exc)))
+            ranked = []
+        glance, notes = runner.analyse(st, ledger, ranked) if ranked else ({}, [])
     except AuthError as exc:
         print(scrub(str(exc)))
         return 2

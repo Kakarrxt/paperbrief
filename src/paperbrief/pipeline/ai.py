@@ -107,7 +107,7 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
     ids = list(by_id)
     for p in papers:
         p.score = UNSCORED
-    batches, failed = 0, 0
+    batches, failed, budget_stop = 0, 0, False
     for start in range(0, len(ids), stage.batch_size):
         batches += 1
         chunk = ids[start : start + stage.batch_size]
@@ -127,6 +127,7 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
                 answer = ask(stage, ledger, system, prompt, RANK_SCHEMA, label)
         except BudgetExceeded as exc:
             log.warning("%s; unscored papers are skipped", exc)
+            budget_stop = True
             break
         except AuthError:
             raise
@@ -150,6 +151,8 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
         log.info("scored %d/%d", min(start + stage.batch_size, len(ids)), len(ids), extra=DETAIL)
     if batches and failed == batches:
         raise RuntimeError(f"every scoring batch failed ({failed}); check the rank model with `paperbrief doctor`")
+    if batches and not budget_stop and all(p.score == UNSCORED for p in papers):
+        raise RuntimeError("no scoring answer gave a usable score; check the rank model with `paperbrief doctor`")
     cut = st.config.selection.min_score if floor is None else floor
     keep = sorted((p for p in papers if p.score >= cut), key=lambda p: (p.score, p.prefilter_score), reverse=True)
     cap = st.config.selection.max_papers

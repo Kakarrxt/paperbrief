@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 
 import httpx
+import pytest
 
 from paperbrief import net, schedule
 from paperbrief.config import loader
@@ -26,7 +27,9 @@ def test_malformed_editor_and_overview_answers_are_skipped(tmp_path, monkeypatch
     assert ai.overview([p], st, Ledger()) == {"themes": [], "start_with": []}
     monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [None, {"id": "p0", "score": "high"}, {"id": ["p0"]}]})
     lone = Paper(title="Paper", url="u", source="s", venue="v")
-    assert ai.rank([lone], st, Ledger(), floor=0) == [] and lone.score == ai.UNSCORED
+    with pytest.raises(RuntimeError, match="usable score"):
+        ai.rank([lone], st, Ledger(), floor=0)
+    assert lone.score == ai.UNSCORED
     monkeypatch.setattr(ai, "ask", lambda *a, **k: {"themes": ["t"], "start_with": [{"id": ["p0"], "why": "w"}]})
     assert ai.overview([p], st, Ledger()) == {"themes": ["t"], "start_with": []}
     p.brief = {"one_line": "x"}
@@ -225,7 +228,9 @@ def test_non_finite_scores_and_bad_first_briefs(tmp_path, monkeypatch):
     st.config.brief.full_text = False
     monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [{"id": "p0", "score": float("nan")}]})
     paper = Paper(title="Paper", url="u", source="s", venue="v")
-    assert ai.rank([paper], st, Ledger(), floor=0) == [] and paper.score == ai.UNSCORED
+    with pytest.raises(RuntimeError, match="usable score"):
+        ai.rank([paper], st, Ledger(), floor=0)
+    assert paper.score == ai.UNSCORED
     full = {k: "text" for k in ai.brief_schema(st)["required"]}
     monkeypatch.setattr(ai, "ask", lambda *a, **k: {**full, "key_findings": 7})
     ai.brief_all([paper], st, Ledger())

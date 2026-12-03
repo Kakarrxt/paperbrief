@@ -203,6 +203,9 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     to_hold: list[Paper] = []
     try:
         held_back, expired = store.pending(peek=dry_run)
+        if not st.feeds and not held_back:
+            log.error("no sources: add packs, journals or feeds to %s (see docs/sources-and-packs.md)", st.path.name)
+            return 1
         if expired and not dry_run:
             log.info("%d held papers were dropped after %d days or %d runs", expired, PENDING_DAYS, PENDING_TRIES)
         raw, errors, capped = sources.fetch_all(st.feeds, starts, st.config.network.timeout)
