@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -109,12 +110,20 @@ def _feeds(cfg: Config) -> tuple[list[Feed], list[str]]:
             feeds.append(Feed(name=f"Journal {j}", type="crossref", issn=j))
         else:
             feeds.append(Feed(name=j, type="crossref", query=j))
-    seen, unique = set(), []
+    seen, unique, names = set(), [], set()
     for f in feeds:
         key = (f.type, f.url, f.issn, f.prefix, f.query, f.server, tuple(f.categories), tuple(f.filters))
         if key in seen or f.name in cfg.sources.disable or not f.enabled:
             continue
         seen.add(key)
+        if f.name in names:
+            # Checkpoints and failure counts are kept by name, so two different feeds must not share one.
+            n = 2
+            while f"{f.name} ({n})" in names:
+                n += 1
+            warnings.append(f"two different feeds are named '{f.name}'; the second is called '{f.name} ({n})'")
+            f = f.model_copy(update={"name": f"{f.name} ({n})"})
+        names.add(f.name)
         unique.append(f)
     if not unique:
         warnings.append("No sources: add sources.packs or sources.feeds.")
@@ -176,8 +185,20 @@ def load(explicit: str | None = None) -> Settings:
     if not profile.strip():
         warnings.append("profile is empty: briefs cannot say why a paper matters to you.")
     feeds, feed_warn = _feeds(cfg)
-    data_dir = Path(cfg.storage.data_dir).expanduser() if cfg.storage.data_dir else path.parent / "paperbrief-data"
+    default_name = path.name in CONFIG_NAMES
+    if cfg.storage.data_dir:
+        data_dir = Path(cfg.storage.data_dir).expanduser()
+    else:
+        # Configs in one folder each get their own state, so they cannot suppress or send each other's papers.
+        data_dir = path.parent / ("paperbrief-data" if default_name else f"paperbrief-data-{path.stem}")
     if not data_dir.is_absolute():
         data_dir = path.parent / data_dir
+    shared = path.parent / "paperbrief-data" / "state" / "seen.sqlite"
+    own = data_dir / "state" / "seen.sqlite"
+    if not cfg.storage.data_dir and not default_name and shared.is_file() and not own.exists():
+        # Up to 0.1.3 every config in a folder shared paperbrief-data/. Start from a copy, so nothing is resent.
+        own.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(shared, own)
+        warnings.append(f"run state for this config now lives in {data_dir} (copied from {shared.parent.parent})")
     data_dir.mkdir(parents=True, exist_ok=True)
     return Settings(cfg, path, data_dir, profile, stages, feeds, warnings + feed_warn)

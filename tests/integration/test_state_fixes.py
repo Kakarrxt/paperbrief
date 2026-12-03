@@ -1,0 +1,244 @@
+"""The second review's state and delivery findings: upgrade, outbox audience, crash windows, refusals, weekly."""
+
+import hashlib
+import re
+import smtplib
+import sqlite3
+from datetime import date, timedelta
+
+import httpx
+import pytest
+
+from paperbrief import deliver
+from paperbrief.config import loader
+from paperbrief.config.schema import Feed
+from paperbrief.models import Paper
+from paperbrief.pipeline import run as runner
+from paperbrief.sources import feeds
+from tests.conftest import write_config
+
+GOOD = '    - {name: Good, type: rss, url: "https://example.test/nature.rss", skip_url_contains: ["/articles/d4"]}'
+BAD = '    - {name: Bad, type: rss, url: "https://broken.test/x"}'
+
+
+def load(tmp_path, **kw):
+    st = loader.load(str(write_config(tmp_path, **kw)))
+    runner.setup_logging(st)
+    return st
+
+
+def old_db(path, last_success, titles=()):
+    """A state file as 0.1.2 wrote it: only `seen` and `meta`, ASCII-only title keys."""
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE seen (key TEXT PRIMARY KEY, first_seen TEXT, title TEXT)")
+    db.execute("CREATE TABLE meta (name TEXT PRIMARY KEY, value TEXT)")
+    db.execute("INSERT INTO meta VALUES ('last_success', ?)", (last_success,))
+    for t in titles:
+        old = re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+        db.execute(
+            "INSERT INTO seen VALUES (?, '2026-11-01', ?)", ("title:" + hashlib.sha1(old.encode()).hexdigest(), t)
+        )
+    db.commit()
+    db.close()
+
+
+def test_upgrade_keeps_the_old_date_for_a_feed_that_fails_on_the_first_run(tmp_path):
+    st = load(tmp_path, feeds="  feeds:\n" + BAD + "\n" + GOOD)
+    old = (date.today() - timedelta(days=22)).isoformat()
+    old_db(st.dir("state") / "seen.sqlite", old)
+    assert runner.run(st, force=True) == 0
+    store = runner.open_store(st)
+    assert store.feed_since("Bad") == date.fromisoformat(old) and store.feed_since("Good") == date.today()
+    assert runner.windows(st, store, date.today())["Bad"] == date.fromisoformat(old)
+
+
+def test_titles_seen_by_0_1_2_are_still_seen(tmp_path):
+    st = load(tmp_path)
+    old_db(st.dir("state") / "seen.sqlite", "2026-11-30", ["Editorial", "Über die Quantenmechanik"])
+    store = runner.open_store(st)
+    assert store.is_seen(Paper(title="Editorial", url="https://j.test/e1", source="s", venue="v"))
+    assert store.is_seen(Paper(title="Über die Quantenmechanik", url="u", source="s", venue="v"))
+
+
+def test_a_feed_that_never_worked_keeps_its_window(tmp_path):
+    st = load(tmp_path, feeds="  feeds:\n" + BAD + "\n" + GOOD)
+    store = runner.open_store(st)
+    store.record_feeds(["Good"], {"Bad": "HTTPStatusError"}, ["Good", "Bad"])
+    first_fail = date.today() - timedelta(days=10)
+    store.db.execute("UPDATE feed_state SET failing_since = ? WHERE name = 'Bad'", (first_fail.isoformat(),))
+    store.db.commit()
+    assert runner.windows(st, store, date.today())["Bad"] == first_fail - timedelta(days=runner.FIRST_RUN_DAYS)
+
+
+def chat_on(st, monkeypatch, url="https://hooks.example.test/a"):
+    st.config.delivery.slack.enabled = True
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", url)
+
+
+def test_a_retry_never_goes_to_a_new_destination(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    chat_on(st, monkeypatch)
+    posts = []
+    monkeypatch.setattr(deliver, "_post", lambda url, body: (_ for _ in ()).throw(deliver.DeliveryError("down")))
+    assert runner.run(st, force=True) == 1
+    store = runner.open_store(st)
+    assert [q.todo for q in store.outbox()[0]] == [["slack"]]
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example.test/someone-else")
+    monkeypatch.setattr(deliver, "_post", lambda url, body: posts.append(url))
+    sent, errors = deliver.retry_outbox(st, store)
+    assert sent == [] and posts == [] and store.outbox()[0] == []
+
+
+def test_another_config_in_the_folder_does_not_drain_this_queue(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    store = runner.open_store(st)
+    store.outbox_add({"chat": "c"}, {"slack": "x"}, [])
+    other = type(store)(st.dir("state") / "seen.sqlite", "another-config")
+    assert other.outbox() == ([], [])
+    assert len(store.outbox()[0]) == 1
+
+
+def test_named_configs_get_their_own_state_copied_once(tmp_path):
+    path = write_config(tmp_path)
+    st = loader.load(str(path))
+    runner.open_store(st).set("last_success", "2026-11-30")
+    lab = tmp_path / "lab.yaml"
+    lab.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    st2 = loader.load(str(lab))
+    assert st2.data_dir == tmp_path / "paperbrief-data-lab"
+    assert any("copied" in w for w in st2.warnings)
+    assert runner.open_store(st2).get("last_success") == "2026-11-30"
+    assert not any("copied" in w for w in loader.load(str(lab)).warnings)
+
+
+def test_local_only_digest_is_not_queued(tmp_path):
+    st = load(tmp_path)
+    assert runner.run(st, force=True) == 0
+    assert runner.open_store(st).outbox() == ([], [])
+
+
+def test_split_chat_resumes_after_the_parts_sent(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    st.config.delivery.discord.enabled = True
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.example.test/d")
+    store = runner.open_store(st)
+    body = "\n".join(f"line {i} " + "x" * 90 for i in range(60))
+    box = store.outbox_add({"chat": body}, {"discord": deliver.destination(st, "discord")}, [])
+    calls = []
+
+    def flaky(url, payload):
+        calls.append(payload["content"][:8])
+        if len(calls) == 2:
+            raise deliver.DeliveryError("rate limited")
+
+    monkeypatch.setattr(deliver, "_post", flaky)
+    assert deliver.retry_outbox(st, store)[1]
+    assert store.outbox()[0][0].parts == {"discord": 1}
+    calls.clear()
+    monkeypatch.setattr(deliver, "_post", lambda url, payload: calls.append(payload["content"][:8]))
+    assert deliver.retry_outbox(st, store)[1] == []
+    total = len(deliver._chunks(body, 1900))
+    assert len(calls) == total - 1 and store.outbox() == ([], []) and box
+
+
+def test_smtp_partial_refusal_retries_only_the_refused(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    e = st.config.delivery.email
+    e.enabled, e.sender, e.to = True, "me@example.com", ["a@example.com", "b@example.com"]
+    monkeypatch.setenv("PAPERBRIEF_SMTP_PASSWORD", "pw")
+    sent_to = []
+
+    class Server:
+        refuse = {"b@example.com": (550, b"no such user")}
+
+        def __init__(self, *a, **k):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def login(self, *a):
+            pass
+
+        def send_message(self, msg):
+            if "papers" in msg["Subject"]:
+                sent_to.append(msg["To"])
+            return dict(Server.refuse)
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Server)
+    assert runner.run(st, force=True) == 1
+    store = runner.open_store(st)
+    (q,) = store.outbox()[0]
+    assert q.payload["email_to"] == ["b@example.com"]
+    Server.refuse = {}
+    deliver.retry_outbox(st, store)
+    assert sent_to == ["a@example.com, b@example.com", "b@example.com"] and store.outbox() == ([], [])
+
+
+def test_weekly_schedule_sends_waiting_digests_on_a_day_off(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    chat_on(st, monkeypatch)
+    store = runner.open_store(st)
+    store.outbox_add({"chat": "hello"}, {"slack": deliver.destination(st, "slack")}, [])
+    posts = []
+    monkeypatch.setattr(deliver, "_post", lambda url, body: posts.append(body))
+    st.config.schedule.days = []
+    assert runner.run(st) == 0 and posts == [{"text": "hello"}]
+    assert runner.run(st) == 0 and len(posts) == 1
+
+
+def test_an_expired_digest_fails_the_run_and_frees_its_papers(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    chat_on(st, monkeypatch)
+    store = runner.open_store(st)
+    p = Paper(title="A paper that was never delivered", url="u", source="s", venue="v", doi="10.1/lost")
+    store.outbox_add({"chat": "c"}, {"slack": "x"}, [p])
+    store.db.execute("UPDATE outbox SET created = ?", ((date.today() - timedelta(days=11)).isoformat(),))
+    store.db.commit()
+    assert store.is_seen(p)
+    sent, errors = deliver.retry_outbox(st, store)
+    assert errors and "dropped" in errors[0] and not store.is_seen(p)
+
+
+def test_a_crash_while_sending_loses_no_held_paper(tmp_path, monkeypatch):
+    st = load(tmp_path)
+    st.config.interests.max_candidates = 2
+    monkeypatch.setattr(deliver, "publish", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        runner.run(st, force=True)
+    store = runner.open_store(st)
+    held, _ = store.pending()
+    assert held and store.feed_since("Example RSS") == date.today()
+
+
+def test_total_outage_counts_toward_the_failure_streak(tmp_path):
+    st = load(tmp_path, feeds="  feeds:\n" + BAD)
+    for _ in range(3):
+        assert runner.run(st, force=True) == 1
+    assert runner.open_store(st).feed_streak("Bad")[0] == 3
+
+
+def test_preview_sees_held_papers_without_using_them(tmp_path):
+    st = load(tmp_path)
+    store = runner.open_store(st)
+    store.hold([Paper(title="A held paper about tumour cells", url="https://x.test/h", source="s", venue="v")])
+    st.feeds = []
+    assert runner.run(st, dry_run=True, force=True) == 0
+    assert "A held paper" in runner.last_html.read_text(encoding="utf-8")
+    assert len(store.pending()[0]) == 1 and store.db.execute("SELECT tries FROM pending").fetchone()[0] == 1
+
+
+def test_a_web_page_is_not_a_feed():
+    page = b"<html><body><h1>Checking your browser</h1></body></html>"
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=page)))
+    with pytest.raises(ValueError, match="not an RSS"):
+        feeds.rss(Feed(name="x", type="rss", url="https://j.test/rss"), http, date.today())
+
+
+def test_two_feeds_with_one_name_get_distinct_names(tmp_path):
+    two = '  feeds:\n    - {name: Same, type: rss, url: "https://a.test/rss"}\n    - {name: Same, type: rss, url: "https://b.test/rss"}'
+    st = loader.load(str(write_config(tmp_path, feeds=two)))
+    assert [f.name for f in st.feeds] == ["Same", "Same (2)"] and any("Same (2)" in w for w in st.warnings)

@@ -29,6 +29,7 @@ CHECK_DAYS = 30
 
 def _settings(args) -> Settings:
     st = loader.load(getattr(args, "config", None))
+    net.set_contact_env(st.config.network.contact_email_env)
     for w in st.warnings:
         print(f"warning: {w}", file=sys.stderr)
     return st
@@ -497,7 +498,7 @@ def cmd_add(args) -> int:
     from paperbrief.pipeline import ai
     from paperbrief.pipeline import run as runner
     from paperbrief.sources.resolve import resolve
-    from paperbrief.store import RunLock, Store
+    from paperbrief.store import RunLock
 
     st = _settings(args)
     runner.setup_logging(st, args.verbose)
@@ -543,7 +544,7 @@ def cmd_add(args) -> int:
         try:
             # The lock keeps a scheduled run and `add` from sending or marking at the same time.
             with RunLock(st.dir("state") / "run.lock"):
-                done, errs = deliver.publish(st, Store(st.dir("state") / "seen.sqlite"), ctx, ranked)
+                done, errs = deliver.publish(st, runner.open_store(st), ctx, ranked)
         except RuntimeError as exc:
             if "another run holds" not in str(exc):
                 raise

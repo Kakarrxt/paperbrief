@@ -8,8 +8,7 @@ from paperbrief.cli import main
 from paperbrief.config import loader
 from paperbrief.models import Paper
 from paperbrief.pipeline import run as runner
-from paperbrief.store import Store
-from tests.conftest import write_config
+from tests.conftest import hold_lock, write_config
 
 GOOD = '    - {name: Good, type: rss, url: "https://example.test/nature.rss", skip_url_contains: ["/articles/d4"]}'
 BAD = '    - {name: Bad, type: rss, url: "https://broken.test/x"}'
@@ -22,7 +21,7 @@ def load(tmp_path, **kw):
 
 
 def store_of(st):
-    return Store(st.dir("state") / "seen.sqlite")
+    return runner.open_store(st)
 
 
 def with_email_and_slack(st, monkeypatch):
@@ -48,10 +47,10 @@ def test_failed_channel_is_retried_alone_and_papers_are_not_briefed_again(tmp_pa
     store = store_of(st)
     boxes, _ = store.outbox()
     assert len(posts) == 2  # the digest, then the failure notice
-    assert [todo for _, _, todo in boxes] == [["email"]]
+    assert [q.todo for q in boxes] == [["email"]]
     assert store.count() > 0 and store.get("last_success") is None
 
-    monkeypatch.setattr(deliver, "send_email", lambda cfg, subject, text, html=None: mails.append(subject))
+    monkeypatch.setattr(deliver, "send_email", lambda cfg, subject, text, html=None, to=None: mails.append(subject))
     assert runner.run(st, force=True) == 0
     assert len(mails) == 1 and "papers" in mails[0]
     assert len(posts) == 2  # Slack already had it
@@ -62,11 +61,11 @@ def test_failed_channel_is_retried_alone_and_papers_are_not_briefed_again(tmp_pa
 def test_outbox_drops_channels_turned_off_and_old_digests(tmp_path):
     st = load(tmp_path)
     store = store_of(st)
-    box = store.outbox_add({"subject": "s", "text": "t", "html": "h", "chat": "c"}, ["email"], [])
+    box = store.outbox_add({"subject": "s", "text": "t", "html": "h", "chat": "c"}, {"email": "x"}, [])
     sent, errors = deliver.retry_outbox(st, store)
     assert (sent, errors) == ([], []) and store.outbox()[0] == []
-    store.outbox_add({"chat": "c"}, ["slack"], [])
-    old = (date.today() - timedelta(days=5)).isoformat()
+    store.outbox_add({"chat": "c"}, {"slack": "x"}, [])
+    old = (date.today() - timedelta(days=11)).isoformat()
     store.db.execute("UPDATE outbox SET created = ?", (old,))
     store.db.commit()
     pending, dropped = store.outbox()
@@ -178,9 +177,6 @@ def test_second_digest_of_the_day_gets_its_own_files(tmp_path):
 
 
 def test_add_waits_for_a_running_job(tmp_path, monkeypatch):
-    import subprocess
-    import sys
-
     monkeypatch.setattr(
         "paperbrief.sources.resolve.resolve",
         lambda i, http: Paper(
@@ -188,9 +184,8 @@ def test_add_waits_for_a_running_job(tmp_path, monkeypatch):
         ),
     )
     st = load(tmp_path)
-    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "paperbrief", "run"])
+    owner = hold_lock(st.dir("state") / "run.lock")
     try:
-        (st.dir("state") / "run.lock").write_text(str(owner.pid), encoding="utf-8")
         try:
             main(["add", "--config", str(tmp_path / "paperbrief.yaml"), "a1"])
         except SystemExit as e:

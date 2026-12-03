@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import shutil
 import sys
@@ -24,6 +25,16 @@ DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 class FetchFailed(RuntimeError):
     """No feed answered: a network or config problem, reported without a traceback."""
+
+    def __init__(self, message: str, errors: dict[str, str]):
+        super().__init__(message)
+        self.errors = errors
+
+
+def open_store(st: Settings) -> Store:
+    """The run state of this config. Outbox rows carry the config's id, so configs sharing a folder stay apart."""
+    config_id = hashlib.sha1(str(st.path.resolve()).encode()).hexdigest()[:12]
+    return Store(st.dir("state") / "seen.sqlite", config_id)
 
 
 class Detail(logging.Filter):
@@ -105,7 +116,9 @@ def windows(st: Settings, store: Store, today: date, since: date | None = None) 
         if not sch.catch_up:
             out[f.name] = default
         elif last is None:
-            out[f.name] = first
+            # A feed that never worked: from a week before it first failed, so an outage does not slide the window.
+            failing = store.feed_failing_since(f.name)
+            out[f.name] = max(min(first, failing - timedelta(days=FIRST_RUN_DAYS)) if failing else first, floor)
         else:
             out[f.name] = max(last, floor)
     return out
@@ -114,10 +127,8 @@ def windows(st: Settings, store: Store, today: date, since: date | None = None) 
 def run(st: Settings, dry_run: bool = False, force: bool = False, since: date | None = None) -> int:
     today = date.today()
     if not force and not scheduled_today(st, today):
-        log.info(
-            "today (%s) is not a scheduled day; nothing to do (use --force to run anyway)", DAY_NAMES[today.weekday()]
-        )
-        return 0
+        log.info("today (%s) is not a scheduled day (use --force to run anyway)", DAY_NAMES[today.weekday()])
+        return 0 if dry_run else _drain(st)
     try:
         with RunLock(st.dir("state") / "run.lock"):
             return _run(st, dry_run, since, today)
@@ -126,6 +137,29 @@ def run(st: Settings, dry_run: bool = False, force: bool = False, since: date | 
             log.error(str(exc))
             return 4
         raise
+
+
+def _drain(st: Settings) -> int:
+    """On a day off, still send digests waiting in the outbox (a weekly schedule would otherwise wait a week)."""
+    if not open_store(st).outbox()[0]:
+        return 0
+    try:
+        with RunLock(st.dir("state") / "run.lock"):
+            if not net.wait_for_network(st.config.network.wait_minutes):
+                return 3
+            sent, errors = deliver.retry_outbox(st, open_store(st))
+    except RuntimeError as exc:
+        if "another run holds" in str(exc):
+            log.error(str(exc))
+            return 4
+        raise
+    if sent:
+        log.info("sent an earlier digest: %s", ", ".join(sent))
+    if errors:
+        log.error("still not delivered: %s", "; ".join(errors))
+        deliver.notify_failure(st, "PaperBrief could not deliver", "\n".join(errors))
+        return 1
+    return 0
 
 
 def _feed_notes(store: Store, errors: dict[str, str]) -> list[str]:
@@ -149,7 +183,7 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     if not net.wait_for_network(st.config.network.wait_minutes):
         log.error("no network; giving up until the next run")
         return 3
-    store = Store(st.dir("state") / "seen.sqlite")
+    store = open_store(st)
     failed_delivery: list[str] = []
     if not dry_run:
         resent, old_errors = deliver.retry_outbox(st, store)
@@ -164,12 +198,12 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     new: list[Paper] = []
     to_hold: list[Paper] = []
     try:
-        held_back, expired = ([], 0) if dry_run else store.pending()
-        if expired:
+        held_back, expired = store.pending(peek=dry_run)
+        if expired and not dry_run:
             log.info("%d held papers were dropped after %d days or %d runs", expired, PENDING_DAYS, PENDING_TRIES)
         raw, errors, capped = sources.fetch_all(st.feeds, starts, st.config.network.timeout)
         if st.feeds and len(errors) == len(st.feeds):
-            raise FetchFailed("every feed failed: " + "; ".join(f"{k}: {v}" for k, v in errors.items()))
+            raise FetchFailed("every feed failed: " + "; ".join(f"{k}: {v}" for k, v in errors.items()), errors)
         new = [p for p in select.dedupe(raw + held_back) if not store.is_seen(p)]
         if held_back and not dry_run:
             store.mark_seen([p for p in held_back if store.is_seen(p)])  # clears pending rows seen another way
@@ -223,6 +257,14 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
             notes.append(f"AI usage: {ledger.line()}")
         stats = {"fetched": len(new), "candidates": len(candidates), "selected": len(selected)}
         stage = "deliver"
+        if not dry_run:
+            # Before sending, so a crash while sending loses no held paper and no feed progress. The selected
+            # papers become seen with the outbox entry, in one transaction.
+            chosen = {id(p) for p in selected}
+            store.mark_seen([p for p in new if id(p) not in held and id(p) not in chosen])
+            store.hold([p for p in new if id(p) in held])
+            store.record_feeds([f.name for f in st.feeds if f.name not in errors], errors, [f.name for f in st.feeds])
+            to_hold = list(selected)
         if not selected and not st.config.delivery.send_empty:
             if not raw and not held_back:
                 log.info("the feeds listed no papers in the windows from %s; nothing sent", min(starts.values()))
@@ -249,10 +291,6 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
                 failed_delivery += errs
             last_html = Path(done[0].split(":", 1)[1])
             log.info("delivered: %s", ", ".join(done))
-        if not dry_run:
-            store.mark_seen([p for p in new if id(p) not in held])
-            store.hold([p for p in new if id(p) in held])
-            store.record_feeds([f.name for f in st.feeds if f.name not in errors], errors, [f.name for f in st.feeds])
         if failed_delivery:
             log.error("not delivered: %s; the next run sends it again", "; ".join(failed_delivery))
             deliver.notify_failure(st, "PaperBrief could not deliver", "\n".join(failed_delivery))
@@ -264,6 +302,7 @@ def _run(st: Settings, dry_run: bool, since: date | None, today: date) -> int:
     except FetchFailed as exc:
         log.error("%s (check the network, or run `paperbrief doctor --feeds`)", exc)
         if not dry_run:
+            store.record_feeds([], exc.errors, [f.name for f in st.feeds])
             deliver.notify_failure(st, "PaperBrief could not fetch any feed", str(exc))
         return 1
     except AuthError as exc:

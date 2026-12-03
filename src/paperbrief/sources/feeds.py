@@ -27,8 +27,17 @@ def _entry_day(e) -> date | None:
     return date(*parsed[:3])
 
 
+def _parse(content: bytes):
+    """Parse a feed. A page that is not a feed (a login or bot-check page served with 200) is an error, so the
+    feed's checkpoint does not move as if it had worked."""
+    parsed = feedparser.parse(content)
+    if not parsed.entries and not parsed.get("version"):
+        raise ValueError("the answer is not an RSS or Atom feed (the site may have sent a web page)")
+    return parsed
+
+
 def rss(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
-    parsed = feedparser.parse(net.get(http, feed.url or "").content)
+    parsed = _parse(net.get(http, feed.url or "").content)
     out = []
     for e in parsed.entries:
         link = e.get("link", "")
@@ -56,7 +65,7 @@ def rss(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
 
 def arxiv(feed: Feed, http: httpx.Client, since: date) -> list[Paper]:
     url = feed.url or "https://rss.arxiv.org/rss/" + "+".join(feed.categories)
-    parsed = feedparser.parse(net.get(http, url).content)
+    parsed = _parse(net.get(http, url).content)
     out = []
     for e in parsed.entries:
         if e.get("arxiv_announce_type", "new") not in ("new", "cross"):
