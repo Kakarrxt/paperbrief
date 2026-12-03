@@ -38,18 +38,33 @@ _html = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
-MD_ESCAPE = str.maketrans({"<": "&lt;", ">": "&gt;", "[": r"\[", "]": r"\]", "\n": " ", "\r": " "})
+MD_ESCAPE = str.maketrans(
+    {
+        "\\": "\\\\",
+        "`": r"\`",
+        "*": r"\*",
+        "_": r"\_",
+        "[": r"\[",
+        "]": r"\]",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\n": " ",
+        "\r": " ",
+    }
+)
 
 
 def _md_text(value):
     """Feed and model text in Markdown: no HTML, no link syntax, no line that could start a heading or list."""
-    if isinstance(value, Markup) or not isinstance(value, str):
+    if isinstance(value, Markup):
         return value
+    if not isinstance(value, str):
+        value = str(value)
     return value.translate(MD_ESCAPE)
 
 
 def _md_url(url: str) -> Markup:
-    return Markup(quote(url or "", safe=":/?#=&%~+@!$,;*'"))
+    return Markup(quote(url or "", safe=":/?#[]=&%~+@!$,;*'"))
 
 
 _md = Environment(

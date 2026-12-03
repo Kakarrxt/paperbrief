@@ -257,7 +257,7 @@ def _ai_profile(args, values: dict, profile: str, packs: dict) -> tuple[dict, st
             try:
                 seeds.append(resolve(ident, http))
             except Exception as exc:
-                print(f"could not look up {ident}: {exc}")
+                print(f"could not look up {ident}: {scrub(str(exc))}")
     print(f"Asking the AI to draft your profile from your description and {len(seeds)} papers...")
     draft = draft_profile(st, Ledger(), args.ai, seeds, list(packs))
     values["keywords"] = {k["name"].replace(" ", "_").lower(): k["terms"] for k in draft.get("keywords", [])}
@@ -533,7 +533,7 @@ def cmd_add(args) -> int:
         ranked = ai.rank(papers, st, ledger, floor=0)
         glance, notes = runner.analyse(st, ledger, ranked)
     except AuthError as exc:
-        print(exc)
+        print(scrub(str(exc)))
         return 2
     ctx = render.context(
         ranked,
@@ -600,7 +600,9 @@ def _secret_names(args) -> list[str]:
     if d.telegram.enabled:
         names += [d.telegram.token_env, d.telegram.chat_id_env]
     for stg in st.stages.values():
-        names += [e for prefix, e in API_KEY_ENV.items() if stg.enabled and stg.model.startswith(prefix)]
+        if stg.enabled and stg.provider == "litellm":
+            for model in [stg.model, *stg.fallback]:
+                names += [e for prefix, e in API_KEY_ENV.items() if model.startswith(prefix)]
     return list(dict.fromkeys(n for n in names if n))
 
 
@@ -691,6 +693,12 @@ def cmd_open(args) -> int:
 
 def cmd_config(args) -> int:
     st = _settings(args)
+    if args.data_dir:
+        print(st.data_dir)
+        return 0
+    if args.markdown_dir:
+        print(st.out_path(st.config.delivery.markdown.folder) if st.config.delivery.markdown.enabled else "")
+        return 0
     data = st.config.model_dump(exclude_defaults=False)
     data["models"] = {k: v.model_dump() for k, v in st.stages.items()}
     print(yaml.safe_dump(json.loads(json.dumps(data)), sort_keys=False))
@@ -762,7 +770,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_models)
 
     with_config(sub.add_parser("cost", help="estimate AI usage for one run")).set_defaults(func=cmd_cost)
-    with_config(sub.add_parser("config", help="print the full resolved config")).set_defaults(func=cmd_config)
+    p = with_config(sub.add_parser("config", help="print the full resolved config"))
+    p.add_argument("--data-dir", action="store_true", help="print only the folder that holds the run state")
+    p.add_argument("--markdown-dir", action="store_true", help="print only the Markdown folder (empty if off)")
+    p.set_defaults(func=cmd_config)
 
     p = with_config(sub.add_parser("schedule", help="install, remove, show or check the OS schedule"))
     p.add_argument("action", choices=["install", "remove", "status", "show"])

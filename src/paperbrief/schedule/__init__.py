@@ -6,6 +6,8 @@ import hashlib
 import os
 import platform
 import plistlib
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -166,13 +168,41 @@ def _legacy_systemd(st: Settings) -> None:
     unit_dir = Path.home() / ".config/systemd/user"
     service = unit_dir / "paperbrief.service"
     try:
-        ours = str(st.path) in service.read_text(encoding="utf-8")
+        text = service.read_text(encoding="utf-8")
     except OSError:
         return
-    if ours:
+    if _runs_config(text, st):
         subprocess.run(["systemctl", "--user", "disable", "--now", "paperbrief.timer"], capture_output=True)
         for name in ("paperbrief.service", "paperbrief.timer"):
             (unit_dir / name).unlink(missing_ok=True)
+
+
+def _runs_config(command_text: str, st: Settings) -> bool:
+    """True if a scheduler command runs exactly this config: the argument after --config equals its path."""
+    for line in command_text.splitlines():
+        try:
+            words = shlex.split(line.split("=", 1)[1] if line.startswith("ExecStart=") else line, posix=os.name != "nt")
+        except ValueError:
+            continue
+        words = [w.strip('"') for w in words]
+        if "--config" in words[:-1] and words[words.index("--config") + 1] == str(st.path):
+            return True
+    return False
+
+
+def _legacy_windows_tasks(st: Settings) -> list[str]:
+    """0.x task names ('PaperBrief HHMM') whose command runs exactly this config."""
+    r = subprocess.run(["schtasks", "/Query", "/FO", "CSV", "/NH"], capture_output=True, text=True)
+    names = {line.split('","')[0].strip('"').lstrip("\\") for line in r.stdout.splitlines() if line.strip()}
+    found = []
+    for name in sorted(n for n in names if re.fullmatch(r"PaperBrief \d{4}", n)):
+        detail = subprocess.run(
+            ["schtasks", "/Query", "/TN", name, "/V", "/FO", "LIST"], capture_output=True, text=True
+        )
+        run = [ln.split(":", 1)[1].strip() for ln in detail.stdout.splitlines() if ln.startswith("Task To Run:")]
+        if run and _runs_config(run[0], st):
+            found.append(name)
+    return found
 
 
 def _windows_tasks(st: Settings) -> list[str]:
@@ -216,7 +246,7 @@ def install(st: Settings) -> str:
         subprocess.run(["crontab", "-"], input="\n".join(kept + cron_lines(st)) + "\n", text=True, check=True)
         return "cron entries installed (crontab -l to see them)"
     if b == "windows":
-        for name in _windows_tasks(st):
+        for name in _windows_tasks(st) + _legacy_windows_tasks(st):
             subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)
         for cmd in windows_commands(st):
             subprocess.run(cmd, check=True)
@@ -253,8 +283,7 @@ def remove(st: Settings) -> str:
         subprocess.run(["crontab", "-"], input="\n".join(kept) + "\n", text=True, check=True)
         return "cron entries removed"
     if b == "windows":
-        legacy = [f"PaperBrief {t.replace(':', '')}" for t in st.config.schedule.times]
-        for name in _windows_tasks(st) + legacy:
+        for name in _windows_tasks(st) + _legacy_windows_tasks(st):
             subprocess.run(["schtasks", "/Delete", "/F", "/TN", name], capture_output=True)
         return "Windows task(s) removed"
     return "Remove the workflow file from your repo."

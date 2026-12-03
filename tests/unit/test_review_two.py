@@ -24,8 +24,16 @@ def test_malformed_editor_and_overview_answers_are_skipped(tmp_path, monkeypatch
         assert ai.edit_all([p], st, Ledger()) == ["editor pass covered 0 of 1 briefs"]
     monkeypatch.setattr(ai, "ask", lambda *a, **k: {"themes": "junk", "start_with": {"id": "p0"}})
     assert ai.overview([p], st, Ledger()) == {"themes": [], "start_with": []}
-    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [None, {"id": "p0", "score": "high"}]})
-    assert ai.rank([Paper(title="Paper", url="u", source="s", venue="v")], st, Ledger(), floor=0)[0].score == 0
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [None, {"id": "p0", "score": "high"}, {"id": ["p0"]}]})
+    lone = Paper(title="Paper", url="u", source="s", venue="v")
+    assert ai.rank([lone], st, Ledger(), floor=0) == [] and lone.score == ai.UNSCORED
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"themes": ["t"], "start_with": [{"id": ["p0"], "why": "w"}]})
+    assert ai.overview([p], st, Ledger()) == {"themes": ["t"], "start_with": []}
+    p.brief = {"one_line": "x"}
+    full = {k: "text" for k in ai.brief_schema(st)["required"]}
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: {"papers": [{"id": "p0", "brief": {**full, "key_findings": 7}}]})
+    ai.edit_all([p], st, Ledger())
+    assert p.brief == {"one_line": "x"}
 
 
 def response(value):
@@ -38,6 +46,8 @@ def test_retry_after_numbers_dates_and_zero():
     soon = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30), usegmt=True)
     assert 20 <= net._retry_after(response(soon)) <= 30
     assert net._retry_after(response("not a date")) is None and net._retry_after(None) is None
+    assert net._retry_after(response("Sun Nov  6 08:49:37 1994")) == 0.0  # the old asctime form, long past
+    assert net._retry_after(response("nan")) is None
 
 
 def test_pubmed_cap_is_reported_at_the_search_limit(monkeypatch):
@@ -97,6 +107,7 @@ def test_urls_from_feed_text_cannot_reach_local_addresses():
     ):
         assert not net.is_public(url), url
     assert net.is_public("https://8.8.8.8/x") and net.is_public("https://journal.example.test/a")
+    assert net.is_public("https://[2606:4700:4700::1111]/x")
 
     def handler(request):
         if request.url.host == "journal.example.test":
@@ -137,6 +148,15 @@ def test_markdown_escapes_feed_and_model_text():
     md = render.markdown(render.context([p], "T", {"fetched": 1, "candidates": 1, "selected": 1}, [], 1, None))
     assert "<img" not in md and "\n# heading" not in md and r"Evil \]\]" in md
     assert "(https://a.test/x_%281%29)" in md and "- [ ] save" in md
+    q = Paper(
+        title="a *bold* _it_ `code` \\ end",
+        url="https://[2001:db8::1]/p",
+        source="s",
+        venue="v",
+        brief={"one_line": "x"},
+    )
+    md = render.markdown(render.context([q], "T", {"fetched": 1, "candidates": 1, "selected": 1}, [], 1, None))
+    assert r"a \*bold\* \_it\_ \`code\` \\ end" in md and "(https://[2001:db8::1]/p)" in md
 
 
 def test_init_protects_env_in_an_existing_repository(tmp_path):
@@ -152,3 +172,34 @@ def test_init_protects_env_in_an_existing_repository(tmp_path):
         ".env",
         "paperbrief-data*/",
     ]
+
+
+def test_unresolvable_hosts_are_refused(monkeypatch):
+    monkeypatch.setattr(net, "_ips", lambda host: [])
+    assert not net.is_public("https://does-not-resolve.example.test/x")
+
+
+def test_old_jobs_are_removed_only_when_they_run_exactly_this_config(tmp_path, monkeypatch):
+    st = loader.load(str(write_config(tmp_path)))
+    assert schedule._runs_config(f"ExecStart=/usr/bin/python -m paperbrief run --config {st.path}", st)
+    assert not schedule._runs_config(f"ExecStart=/usr/bin/python -m paperbrief run --config {st.path}.old", st)
+    st.config.schedule.backend = "windows"
+    listing = '"\\\\PaperBrief 0700","N/A","Ready"\n"\\\\PaperBrief 0800","N/A","Ready"\n'
+    runs = {
+        "PaperBrief 0700": f'"python" "-m" "paperbrief" "run" "--config" "{st.path}"',
+        "PaperBrief 0800": '"python" "-m" "paperbrief" "run" "--config" "/other/paperbrief.yaml"',
+    }
+    calls = []
+
+    def run(cmd, **k):
+        calls.append(cmd)
+        if cmd[:3] == ["schtasks", "/Query", "/FO"]:
+            return subprocess.CompletedProcess(cmd, 0, listing, "")
+        if cmd[:3] == ["schtasks", "/Query", "/TN"]:
+            return subprocess.CompletedProcess(cmd, 0, f"TaskName: {cmd[3]}\nTask To Run: {runs[cmd[3]]}\n", "")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(schedule.subprocess, "run", run)
+    schedule.remove(st)
+    deleted = [c[-1] for c in calls if c[:2] == ["schtasks", "/Delete"]]
+    assert deleted == ["PaperBrief 0700"]

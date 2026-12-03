@@ -5,6 +5,7 @@ from __future__ import annotations
 import email.utils
 import ipaddress
 import logging
+import math
 import os
 import socket
 import threading
@@ -122,7 +123,11 @@ def _retry_after(r: httpx.Response | None) -> float | None:
             when = email.utils.parsedate_to_datetime(raw)
         except (TypeError, ValueError):
             return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)  # the old asctime form carries no zone; HTTP dates are GMT
         seconds = (when - datetime.now(timezone.utc)).total_seconds()
+    if not math.isfinite(seconds):
+        return None
     return min(max(seconds, 0.0), MAX_RETRY_AFTER)
 
 
@@ -138,8 +143,9 @@ def _ips(host: str) -> list[str]:
 
 
 def is_public(url: str) -> bool:
-    """True if the URL is http(s) and its host resolves only to public addresses. An unresolvable host is let
-    through: the request then fails on its own."""
+    """True if the URL is http(s) and its host resolves, only to public addresses. A host that does not resolve is
+    refused (fail closed). The check and the connection resolve separately, so a DNS answer that changes in between
+    (rebinding) is not caught; feeds rarely control the DNS of the pages they link to."""
     parts = urlparse(url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         return False
@@ -148,7 +154,7 @@ def is_public(url: str) -> bool:
         addrs = [host] if ipaddress.ip_address(host) else []
     except ValueError:
         addrs = _ips(host)
-    return all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
+    return bool(addrs) and all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addrs)
 
 
 def get_public(http: httpx.Client, url: str, tries: int = 1, hops: int = 5, **kw) -> httpx.Response:

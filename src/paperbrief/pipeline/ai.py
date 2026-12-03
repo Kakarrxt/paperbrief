@@ -136,14 +136,15 @@ def rank(papers: list[Paper], st: Settings, ledger: Ledger, floor: int | None = 
         rows = answer.get("papers") if isinstance(answer, dict) else None
         for row in rows if isinstance(rows, list) else []:
             rid = row.get("id") if isinstance(row, dict) else None
-            if rid not in chunk:
+            if not isinstance(rid, str) or rid not in chunk:
                 continue
             hit = by_id[rid]
-            try:
-                hit.score = max(0, min(10, int(row.get("score", 0))))
-            except (TypeError, ValueError):
-                hit.score = 0
-            hit.group = row.get("group") if row.get("group") in GROUPS else "wildcard"
+            score = row.get("score")
+            if isinstance(score, bool) or not isinstance(score, (int, float)):
+                continue  # no usable score: the paper stays unscored and is held for the next run
+            hit.score = max(0, min(10, int(score)))
+            group = row.get("group")
+            hit.group = group if isinstance(group, str) and group in GROUPS else "wildcard"
             hit.reason = row.get("reason", "")
         log.info("scored %d/%d", min(start + stage.batch_size, len(ids)), len(ids), extra=DETAIL)
     if batches and failed == batches:
@@ -211,6 +212,21 @@ def brief_all(papers: list[Paper], st: Settings, ledger: Ledger) -> None:
             log.info("briefed %d/%d", i, len(papers), extra=DETAIL)
 
 
+def _brief_ok(brief, schema: dict) -> bool:
+    """True if an edited brief has every required field with the right type (strings, or lists of strings)."""
+    if not isinstance(brief, dict):
+        return False
+    for key in schema["required"]:
+        kind = schema["properties"][key].get("type")
+        value = brief.get(key)
+        if kind == "array":
+            if not (isinstance(value, list) and all(isinstance(v, str) for v in value)):
+                return False
+        elif not isinstance(value, str):
+            return False
+    return True
+
+
 def edit_all(papers: list[Paper], st: Settings, ledger: Ledger) -> list[str]:
     stage = st.stages["edit"]
     notes: list[str] = []
@@ -265,13 +281,16 @@ def edit_all(papers: list[Paper], st: Settings, ledger: Ledger) -> list[str]:
         except Exception as exc:
             log.warning("edit batch failed: %s", exc)
             continue
-        required = schema["properties"]["papers"]["items"]["properties"]["brief"]["required"]
         rows = answer.get("papers") if isinstance(answer, dict) else None
         for row in rows if isinstance(rows, list) else []:
             if not isinstance(row, dict):
                 continue
             p, new, group = batch.get(str(row.get("id"))), row.get("brief"), row.get("group")
-            if p is not None and isinstance(new, dict) and all(k in new for k in required):
+            if (
+                p is not None
+                and isinstance(new, dict)
+                and _brief_ok(new, schema["properties"]["papers"]["items"]["properties"]["brief"])
+            ):
                 p.brief = new
                 p.group = group if isinstance(group, str) and group in GROUPS else p.group
                 edited += 1
@@ -327,7 +346,7 @@ def overview(papers: list[Paper], st: Settings, ledger: Ledger) -> dict:
         "start_with": [
             (briefed[r["id"]], str(r.get("why", "")))
             for r in (picks if isinstance(picks, list) else [])
-            if isinstance(r, dict) and r.get("id") in briefed
+            if isinstance(r, dict) and isinstance(r.get("id"), str) and r["id"] in briefed
         ][:3],
     }
 
