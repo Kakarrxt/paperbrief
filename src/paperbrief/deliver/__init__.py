@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import smtplib
@@ -29,17 +30,26 @@ class DeliveryError(RuntimeError):
     pass
 
 
-def _smtp(cfg: Email, subject: str, text: str, html: str | None) -> None:
+class Refused(DeliveryError):
+    """The mail server accepted the message for some recipients and refused these."""
+
+    def __init__(self, addresses: list[str]):
+        super().__init__(f"the mail server refused {', '.join(addresses)}")
+        self.addresses = addresses
+
+
+def _smtp(cfg: Email, subject: str, text: str, html: str | None, to: list[str] | None = None) -> None:
     host, port = (cfg.host, cfg.port) if cfg.smtp_preset == "custom" else SMTP_PRESETS[cfg.smtp_preset]
     host, port = cfg.host or host, cfg.port or port
     if not host or not port:
         raise DeliveryError("delivery.email: set host and port for smtp_preset 'custom'")
     user = cfg.username or cfg.sender
     password = get(cfg.password_env)
-    if not (user and password and cfg.to):
+    rcpt = to or cfg.to
+    if not (user and password and rcpt):
         raise DeliveryError(f"delivery.email needs sender/username, to, and the secret {cfg.password_env}")
     msg = EmailMessage()
-    msg["Subject"], msg["From"], msg["To"] = subject, f"PaperBrief <{cfg.sender or user}>", ", ".join(cfg.to)
+    msg["Subject"], msg["From"], msg["To"] = subject, f"PaperBrief <{cfg.sender or user}>", ", ".join(rcpt)
     msg.set_content(text)
     if html:
         msg.add_alternative(html, subtype="html")
@@ -48,13 +58,20 @@ def _smtp(cfg: Email, subject: str, text: str, html: str | None) -> None:
             if port == 465:
                 with smtplib.SMTP_SSL(host, port, timeout=60, context=ssl.create_default_context()) as s:
                     s.login(user, password)
-                    s.send_message(msg)
+                    refused = s.send_message(msg)
             else:
                 with smtplib.SMTP(host, port, timeout=60) as s:
                     s.starttls(context=ssl.create_default_context())
                     s.login(user, password)
-                    s.send_message(msg)
+                    refused = s.send_message(msg)
+            if refused:
+                # The server took the message for the others; only these addresses still need it.
+                raise Refused(sorted(refused))
             return
+        except Refused:
+            raise
+        except smtplib.SMTPRecipientsRefused as exc:
+            raise Refused(sorted(exc.recipients)) from None
         except smtplib.SMTPAuthenticationError:
             raise DeliveryError("email login failed: check the username and app password") from None
         except (OSError, smtplib.SMTPException):
@@ -63,9 +80,9 @@ def _smtp(cfg: Email, subject: str, text: str, html: str | None) -> None:
             time.sleep(60)
 
 
-def _resend(cfg: Email, subject: str, text: str, html: str | None) -> None:
+def _resend(cfg: Email, subject: str, text: str, html: str | None, to: list[str] | None = None) -> None:
     key = get(cfg.resend_key_env)
-    if not (key and cfg.sender and cfg.to):
+    if not (key and cfg.sender and (to or cfg.to)):
         raise DeliveryError(f"delivery.email (resend) needs sender, to, and the secret {cfg.resend_key_env}")
     r = httpx.post(
         "https://api.resend.com/emails",
@@ -73,7 +90,7 @@ def _resend(cfg: Email, subject: str, text: str, html: str | None) -> None:
         timeout=60,
         json={
             "from": f"PaperBrief <{cfg.sender}>",
-            "to": cfg.to,
+            "to": to or cfg.to,
             "subject": subject,
             "text": text,
             "html": html or text,
@@ -83,8 +100,11 @@ def _resend(cfg: Email, subject: str, text: str, html: str | None) -> None:
         raise DeliveryError(f"Resend answered {r.status_code}: {r.text[:200]}")
 
 
-def send_email(cfg: Email, subject: str, text: str, html: str | None = None) -> None:
-    (_resend if cfg.method == "resend" else _smtp)(cfg, subject, text, html)
+def send_email(cfg: Email, subject: str, text: str, html: str | None = None, to: list[str] | None = None) -> None:
+    if cfg.method == "resend":
+        _resend(cfg, subject, text, html, to)
+    else:
+        _smtp(cfg, subject, text, html, to)
 
 
 def _post(url: str, payload: dict) -> None:
@@ -131,35 +151,77 @@ def channels(st: Settings) -> list[str]:
     return [c for c, enabled in on.items() if enabled]
 
 
-def send_one(st: Settings, channel: str, payload: dict) -> None:
+def _digest(*parts: str) -> str:
+    return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
+
+
+def destination(st: Settings, channel: str) -> str:
+    """A fingerprint of where a channel sends now. It holds no secret: webhook URLs and tokens are hashed."""
     d = st.config.delivery
     if channel == "email":
-        send_email(d.email, payload["subject"], payload["text"], payload.get("html"))
-    elif channel == "slack":
+        e = d.email
+        return _digest("email", e.method, e.sender or e.username or "", *sorted(a.lower() for a in e.to))
+    if channel == "slack":
+        return _digest("slack", get(d.slack.url_env))
+    if channel == "discord":
+        return _digest("discord", get(d.discord.url_env))
+    if channel == "telegram":
+        return _digest("telegram", get(d.telegram.token_env), get(d.telegram.chat_id_env))
+    return ""
+
+
+def send_one(st: Settings, channel: str, payload: dict, done_parts: int = 0, on_part=None) -> None:
+    """Send one channel. Split chat messages skip the first done_parts parts and report each part sent."""
+    d = st.config.delivery
+    if channel == "email":
+        send_email(d.email, payload["subject"], payload["text"], payload.get("html"), payload.get("email_to"))
+        return
+    if channel == "slack":
         _post(get(d.slack.url_env) or _missing(d.slack.url_env), {"text": _slack_text(payload["chat"])})
-    elif channel == "discord":
+        return
+    parts: list[tuple[str, dict]]
+    if channel == "discord":
         url = get(d.discord.url_env) or _missing(d.discord.url_env)
-        for part in _chunks(payload["chat"], 1900):
-            _post(url, {"content": part, "allowed_mentions": {"parse": []}})
+        parts = [(url, {"content": part, "allowed_mentions": {"parse": []}}) for part in _chunks(payload["chat"], 1900)]
     elif channel == "telegram":
         token, chat = get(d.telegram.token_env), get(d.telegram.chat_id_env)
         if not (token and chat):
             _missing(f"{d.telegram.token_env} and {d.telegram.chat_id_env}")
-        for part in _chunks(payload["chat"], 3900):
-            _post(
-                f"https://api.telegram.org/bot{token}/sendMessage",
-                {"chat_id": chat, "text": part, "disable_web_page_preview": True},
-            )
+        url = f"https://api.telegram.org/bot{token}/sendMessage"
+        parts = [
+            (url, {"chat_id": chat, "text": part, "disable_web_page_preview": True})
+            for part in _chunks(payload["chat"], 3900)
+        ]
     else:
         raise DeliveryError(f"unknown channel {channel}")
+    for i, (url, body) in enumerate(parts):
+        if i < done_parts:
+            continue
+        _post(url, body)
+        if on_part:
+            on_part(i + 1)
 
 
-def send_all(st: Settings, payload: dict, todo: list[str], on_done=None) -> tuple[list[str], list[str]]:
+def send_all(
+    st: Settings, payload: dict, todo: list[str], on_done=None, parts: dict | None = None, on_part=None, on_refused=None
+) -> tuple[list[str], list[str]]:
     """Each channel on its own: one failure never stops the others. Returns (done, errors)."""
     done, errors = [], []
+    parts = parts or {}
     for channel in todo:
         try:
-            send_one(st, channel, payload)
+            send_one(
+                st,
+                channel,
+                payload,
+                parts.get(channel, 0),
+                (lambda n, ch=channel: on_part(ch, n)) if on_part else None,
+            )
+        except Refused as exc:
+            if on_refused:
+                on_refused(exc.addresses)
+            errors.append(f"{channel}: {scrub(str(exc))}")
+            continue
         except Exception as exc:
             errors.append(f"{channel}: {scrub(str(exc))}")
             continue
@@ -170,6 +232,7 @@ def send_all(st: Settings, payload: dict, todo: list[str], on_done=None) -> tupl
 
 
 def send_chat(st: Settings, body: str) -> tuple[list[str], list[str]]:
+    """A short notice to the chat channels (failure notices): no outbox, no retry."""
     return send_all(st, {"chat": body}, [c for c in channels(st) if c in CHAT])
 
 
@@ -252,37 +315,65 @@ def payload(ctx: dict) -> dict:
     }
 
 
+def _send_queued(
+    st: Settings, store: Store, box: str, data: dict, todo: list[str], parts: dict
+) -> tuple[list[str], list[str]]:
+    def refused(addresses: list[str]) -> None:
+        store.outbox_payload(box, {**data, "email_to": addresses})
+
+    return send_all(
+        st,
+        data,
+        todo,
+        on_done=lambda ch: store.outbox_done(box, ch),
+        parts=parts,
+        on_part=lambda ch, n: store.outbox_part(box, ch, n),
+        on_refused=refused,
+    )
+
+
 def publish(st: Settings, store: Store, ctx: dict, papers: list[Paper]) -> tuple[list[str], list[str]]:
     """Write the local copies, save the digest to the outbox (its papers become seen), then send each channel.
 
-    A channel that fails stays in the outbox; the next run sends it again, and only it. Returns (done, errors).
+    A channel that fails stays in the outbox; later runs send it again, and only it. Delivery is at least once:
+    a crash after a provider accepted a message but before that was recorded can repeat it. Returns (done, errors).
     """
     done = write_local(st, ctx)
     data, todo = payload(ctx), channels(st)
-    box = store.outbox_add(data, todo, papers)
-    sent, errors = send_all(st, data, todo, on_done=lambda ch: store.outbox_done(box, ch))
+    box = store.outbox_add(data, {ch: destination(st, ch) for ch in todo}, papers)
+    if box is None:
+        return done, []
+    sent, errors = _send_queued(st, store, box, data, todo, {})
     if errors:
         store.outbox_failed(box, "; ".join(errors))
     return done + sent, errors
 
 
 def retry_outbox(st: Settings, store: Store) -> tuple[list[str], list[str]]:
-    """Send what earlier runs could not. Channels that were turned off since are dropped."""
+    """Send what earlier runs could not. A channel turned off since, or now pointing elsewhere, is dropped."""
     done, errors = [], []
     pending, dropped = store.outbox()
     for box in dropped:
-        log.error("digest %s was not delivered within %d days; it was dropped", box, OUTBOX_DAYS)
+        msg = f"digest {box} was not delivered within {OUTBOX_DAYS} days and was dropped; its papers can come again"
+        log.error(msg)
+        errors.append(msg)
     enabled = set(channels(st))
-    for box, data, todo in pending:
-        for ch in [c for c in todo if c not in enabled]:
-            store.outbox_done(box, ch)
-        sent, errs = send_all(
-            st, data, [c for c in todo if c in enabled], on_done=lambda ch, b=box: store.outbox_done(b, ch)
-        )
-        done += [f"{ch} (digest {box})" for ch in sent]
+    for q in pending:
+        go = []
+        for ch in q.todo:
+            if ch not in enabled:
+                log.warning("digest %s: %s is turned off; not sending it there", q.id, ch)
+            elif q.dest.get(ch) != destination(st, ch):
+                log.warning("digest %s: %s now goes somewhere else; the old digest is not sent there", q.id, ch)
+            else:
+                go.append(ch)
+                continue
+            store.outbox_done(q.id, ch)
+        sent, errs = _send_queued(st, store, q.id, q.payload, go, q.parts)
+        done += [f"{ch} (digest {q.id})" for ch in sent]
         errors += errs
         if errs:
-            store.outbox_failed(box, "; ".join(errs))
+            store.outbox_failed(q.id, "; ".join(errs))
     return done, errors
 
 
