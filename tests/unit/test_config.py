@@ -27,6 +27,20 @@ def test_stage_override_beats_preset(tmp_path):
     assert st.stages["brief"].parallel == 4
 
 
+def test_stage_without_provider_is_an_error_not_mock(tmp_path):
+    path = write_config(tmp_path)
+    models = "models:\n  rank: {model: anthropic/claude-haiku}\n  brief: {model: openai/gpt}"
+    path.write_text(path.read_text(encoding="utf-8").replace("models: {preset: mock}", models), encoding="utf-8")
+    with pytest.raises(ConfigError, match="models.rank sets no provider"):
+        loader.load(str(path))
+    explicit = (
+        "models:\n  rank: {provider: mock, model: m}\n  brief: {provider: mock, model: m}\n  edit: {enabled: false}"
+    )
+    path.write_text(path.read_text(encoding="utf-8").replace(models, explicit), encoding="utf-8")
+    st = loader.load(str(path))
+    assert st.stages["rank"].provider == "mock" and not st.stages["edit"].enabled
+
+
 def test_unset_model_is_an_error(tmp_path):
     with pytest.raises(ConfigError, match="not set"):
         loader.load(str(write_config(tmp_path, preset="free-local")))

@@ -118,6 +118,11 @@ def _stages(cfg: Config) -> dict[str, Stage]:
         own = getattr(cfg.models, name)
         if own is not None:
             merged.update(own.model_dump(exclude_unset=True))
+        if merged and "provider" not in merged and merged.get("enabled", True):
+            raise ConfigError(
+                f"models.{name} sets no provider and no models.preset gives one. Set models.{name}.provider "
+                "(claude-cli, codex-cli, litellm or mock) or models.preset."
+            )
         out[name] = Stage(**merged) if merged else Stage(provider="none", model="none", enabled=False)
     for required in ("rank", "brief"):
         if out[required].provider == "none" or not out[required].enabled:
