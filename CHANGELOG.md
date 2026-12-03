@@ -15,7 +15,7 @@ The first stable release. It has the same code as 1.0.0rc1; see [docs/stability.
 - Development status is Production/Stable.
 - The GitHub Actions template installs `paperbrief>=1,<2`.
 - Docker images also get the tags `1.0` and `1`.
-- The docs have a home page for GitHub Pages, and the README links to the sample digest online.
+- The docs have a home page for GitHub Pages.
 
 ## [1.0.0rc1] - 2026-12-04
 
