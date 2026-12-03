@@ -11,7 +11,7 @@ keywords = [
     "paper recommendation", "research digest", "newsletter", "llm", "claude", "rss", "open science",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",

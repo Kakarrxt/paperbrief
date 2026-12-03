@@ -4,8 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.0.0rc1] - 2026-12-04
+
+Release candidate for 1.0.0. Install it with `pip install --pre paperbrief` or `pip install paperbrief==1.0.0rc1`. See [docs/stability.md](docs/stability.md) for what 1.x keeps stable.
+
 ### Added
-- Run state per feed and per channel. Each feed keeps its own checkpoint, so a feed that fails catches up once it works again (up to 30 days back). Keyword-matched papers that do not fit in a run, or are not scored, are held and offered again for 14 days or 5 runs. A written digest is saved to an outbox; each later run sends it only to the channels that still need it, for 3 days. Older state files upgrade in place.
+- Run state per feed and per channel. Each feed keeps its own checkpoint, so a feed that fails catches up once it works again (up to 30 days back). Keyword-matched papers that do not fit in a run, or are not scored, are held and offered again for 14 days or 5 runs. A written digest is saved to an outbox; each later run sends it only to the channels that still need it, for 10 days. Older state files upgrade in place.
 - A feed that fails 3 runs in a row is named in the digest.
 - `paperbrief demo`: a sample digest from bundled data (6 real arXiv papers), offline and with no account.
 - `paperbrief open`: open the newest digest or preview.
