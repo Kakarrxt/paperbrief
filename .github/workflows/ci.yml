@@ -82,7 +82,12 @@ jobs:
           test -s cfg/paperbrief.yaml && test -s cfg/demo/paperbrief-demo.html
       - name: Two runs in separate containers share the mounted state
         run: |
-          docker run --rm -v "$PWD/cfg:/config" paperbrief:ci run --force --config /config/paperbrief.yaml
+          docker run --rm -v "$PWD/cfg:/config" paperbrief:ci run --force --config /config/paperbrief.yaml | tee first.log
           docker run --rm -v "$PWD/cfg:/config" paperbrief:ci run --force --config /config/paperbrief.yaml | tee second.log
           test -s cfg/paperbrief-data/state/seen.sqlite
-          grep -q "already seen\|nothing sent" second.log  # a fresh start would brief and send everything again
+          # A fresh start would count every paper as new again. Live feeds can add a few papers between the runs,
+          # or a feed that failed in the first run can work in the second, so the check is "fewer", not "none".
+          n1=$(grep -o "new [0-9][0-9]*" first.log | head -1 | cut -d" " -f2)
+          n2=$(grep -o "new [0-9][0-9]*" second.log | head -1 | cut -d" " -f2)
+          echo "new papers: first run $n1, second run $n2"
+          test -n "$n1" && test -n "$n2" && test "$n2" -lt "$n1"
